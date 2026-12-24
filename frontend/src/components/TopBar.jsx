@@ -1,0 +1,255 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Activity,
+  ChevronDown,
+  Database,
+  Moon,
+  RefreshCw,
+  Settings,
+  Sun,
+  Truck,
+  Clock,
+  MapPin,
+} from 'lucide-react';
+import { NAV_GROUPS } from './Sidebar.jsx';
+
+export default function TopBar({
+  activeTab,
+  health,
+  onRefreshHealth,
+  darkMode,
+  onToggleTheme,
+  settings,
+  onUpdateSettings,
+}) {
+  const [openMenu, setOpenMenu] = useState(null); // 'health' | 'settings' | 'engine' | null
+  const menuRef = useRef(null);
+
+  useEffect(() => {
+    const close = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) setOpenMenu(null);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, []);
+
+  const currentItem = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.id === activeTab);
+  const mongoOk = health?.mongodb?.connected;
+
+  return (
+    <header
+      className="no-print h-16 px-4 lg:px-6 flex items-center justify-between gap-3 shrink-0"
+      style={{
+        background: 'var(--bg-surface)',
+        borderBottom: '1px solid var(--border)',
+      }}
+      ref={menuRef}
+    >
+      {/* Left: Page title */}
+      <div className="min-w-0 shrink">
+        <div className="flex items-center gap-2 min-w-0">
+          <h1 className="text-[16px] lg:text-[17px] font-bold tracking-tight whitespace-nowrap truncate">{currentItem?.label || 'ThresholdFit'}</h1>
+          <span
+            className="hidden xl:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0"
+            style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+          >
+            {currentItem?.hint}
+          </span>
+        </div>
+      </div>
+
+      {/* Right: Engine pill, Health pill, Theme, Settings */}
+      <div className="flex items-center gap-1.5 lg:gap-2 shrink-0">
+        {/* Engine selector pill */}
+        <div className="relative">
+          <button
+            onClick={() => setOpenMenu(openMenu === 'engine' ? null : 'engine')}
+            className="tf-btn-ghost flex items-center gap-1.5 whitespace-nowrap px-2.5 lg:px-3"
+          >
+            <Truck className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+            <span className="hidden lg:inline">Manifest Capacity</span>
+            <ChevronDown className="w-3.5 h-3.5 opacity-70 shrink-0" />
+          </button>
+          {openMenu === 'engine' && (
+            <div className="tf-card absolute right-0 mt-2 w-80 p-2 z-50">
+              <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                ThresholdFit Engines
+              </div>
+              <div className="p-2.5 rounded-xl flex items-start gap-2.5" style={{ background: 'var(--accent-soft)' }}>
+                <Truck className="w-4 h-4 text-indigo-500 mt-0.5 shrink-0" />
+                <div>
+                  <div className="text-xs font-semibold flex items-center gap-2">
+                    Manifest Capacity
+                    <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                      Active
+                    </span>
+                  </div>
+                  <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                    O(M) ordered load-and-split check · floor-mid
+                  </div>
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl flex items-start gap-2.5 opacity-70 mt-1">
+                <Clock className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
+                <div>
+                  <div className="text-xs font-semibold flex items-center gap-2">
+                    Worker Pool Sizing
+                    <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-slate-500/15 text-slate-500">
+                      Milestone 2
+                    </span>
+                  </div>
+                  <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    O(M log k) min-heap FIFO simulation before SLA T
+                  </div>
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl flex items-start gap-2.5 opacity-70 mt-1">
+                <MapPin className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
+                <div>
+                  <div className="text-xs font-semibold flex items-center gap-2">
+                    Corridor Spacing
+                    <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-slate-500/15 text-slate-500">
+                      Milestone 3
+                    </span>
+                  </div>
+                  <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    Max-min greedy spacing · ceil-mid loop ready
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Live MongoDB / API Health pill */}
+        <div className="relative">
+          <button
+            onClick={() => setOpenMenu(openMenu === 'health' ? null : 'health')}
+            className="tf-btn-ghost flex items-center gap-1.5 whitespace-nowrap px-2.5 lg:px-3"
+          >
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                health === null ? 'bg-amber-400 animate-pulse' : mongoOk ? 'bg-emerald-500' : 'bg-rose-500'
+              }`}
+            />
+            <Database className="w-3.5 h-3.5 opacity-75 shrink-0" />
+            <span className="hidden sm:inline text-xs font-medium whitespace-nowrap">
+              {health === null
+                ? 'Checking…'
+                : mongoOk
+                  ? `${health.mongodb.target} · ${health.mongodb.ping_ms} ms`
+                  : 'DB Offline'}
+            </span>
+          </button>
+          {openMenu === 'health' && (
+            <div className="tf-card absolute right-0 mt-2 w-80 p-4 z-50 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-bold flex items-center gap-1.5">
+                  <Activity className="w-3.5 h-3.5 text-cyan-500" />
+                  Live System Health
+                </div>
+                <button
+                  onClick={onRefreshHealth}
+                  className="text-[11px] font-medium text-indigo-500 hover:underline flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3 h-3" /> Ping
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="tf-subtle rounded-lg p-2">
+                  <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>FastAPI</div>
+                  <div className="font-semibold text-emerald-500">{health?.api || 'offline'}</div>
+                </div>
+                <div className="tf-subtle rounded-lg p-2">
+                  <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>MongoDB Ping</div>
+                  <div className={`font-semibold ${mongoOk ? 'text-emerald-500' : 'text-rose-500'}`}>
+                    {mongoOk ? `${health.mongodb.ping_ms} ms` : 'Disconnected'}
+                  </div>
+                </div>
+              </div>
+              {mongoOk && (
+                <div className="space-y-1 text-xs">
+                  <div className="flex justify-between">
+                    <span style={{ color: 'var(--text-muted)' }}>Database</span>
+                    <span className="font-mono-code font-medium">{health.mongodb.db_name}</span>
+                  </div>
+                  {Object.entries(health.mongodb.collections || {}).map(([col, cnt]) => (
+                    <div key={col} className="flex justify-between">
+                      <span style={{ color: 'var(--text-muted)' }}>{col}</span>
+                      <span className="font-mono-code">{Number(cnt).toLocaleString()}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {!mongoOk && health?.mongodb?.error && (
+                <div className="text-[11px] text-rose-500 break-words">{health.mongodb.error}</div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Theme toggle */}
+        <button
+          onClick={onToggleTheme}
+          title={darkMode ? 'Switch to Light mode' : 'Switch to Dark mode'}
+          className="tf-btn-ghost p-2"
+        >
+          {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-600" />}
+        </button>
+
+        {/* Settings popover */}
+        <div className="relative">
+          <button
+            onClick={() => setOpenMenu(openMenu === 'settings' ? null : 'settings')}
+            title="Runtime settings"
+            className="tf-btn-ghost p-2"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
+          {openMenu === 'settings' && (
+            <div className="tf-card absolute right-0 mt-2 w-72 p-4 z-50 space-y-3">
+              <div className="text-xs font-bold">Workspace Settings</div>
+              <label className="block space-y-1">
+                <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  Linear Scan Safety Cap (probes)
+                </span>
+                <input
+                  type="number"
+                  min={100}
+                  max={50000}
+                  step={500}
+                  value={settings.maxLinearProbes}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      ...settings,
+                      maxLinearProbes: Math.max(100, Math.min(50000, Number(e.target.value) || 5000)),
+                    })
+                  }
+                  className="tf-input w-full"
+                />
+              </label>
+              <label className="flex items-center justify-between text-xs cursor-pointer">
+                <span>Persist runs to MongoDB</span>
+                <input
+                  type="checkbox"
+                  checked={settings.persistRuns}
+                  onChange={(e) => onUpdateSettings({ ...settings, persistRuns: e.target.checked })}
+                  className="accent-indigo-600 w-4 h-4"
+                />
+              </label>
+              <label className="flex items-center justify-between text-xs cursor-pointer">
+                <span>Compare Linear Scan by default</span>
+                <input
+                  type="checkbox"
+                  checked={settings.compareLinearDefault}
+                  onChange={(e) => onUpdateSettings({ ...settings, compareLinearDefault: e.target.checked })}
+                  className="accent-indigo-600 w-4 h-4"
+                />
+              </label>
+            </div>
+          )}
+        </div>
+      </div>
+    </header>
+  );
+}
