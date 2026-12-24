@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -26,13 +27,16 @@ from backend.db.seed import seed_demo_data
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # Ensure schema & small demo batches exist when MongoDB is reachable (never fails startup if offline).
-    health = check_health()
-    if health["connected"]:
-        try:
-            seed_demo_data(get_db(), seed_initial_runs=True)
-        except Exception:
-            pass
+    # Skip blocking localhost ping on Vercel cold starts when Atlas URI isn't configured yet.
+    on_vercel = bool(os.getenv("VERCEL"))
+    is_local_uri = "127.0.0.1" in settings.mongodb_uri or "localhost" in settings.mongodb_uri
+    if not (on_vercel and is_local_uri):
+        health = check_health()
+        if health["connected"]:
+            try:
+                seed_demo_data(get_db(), seed_initial_runs=True)
+            except Exception:
+                pass
     yield
 
 
