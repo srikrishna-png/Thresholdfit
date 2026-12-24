@@ -9,6 +9,7 @@ from backend.algo.solver import (
     binary_search_min,
     build_efficiency_comparison,
     compute_p95_ms,
+    exponential_search_min,
     linear_scan_max,
     linear_scan_min,
     theoretical_max_probes,
@@ -129,3 +130,24 @@ def test_efficiency_comparison():
     assert comp["exact_match"] is True
     assert comp["linear_calls"] == 11  # 50..60 inclusive!
     assert comp["binary_calls"] == b.feasible_calls
+
+
+def test_exponential_search_min_and_tight_lo_win():
+    # Exact 1-call win when x* == LO
+    at_lo = exponential_search_min(100, 1_000_000, lambda x: x >= 100)
+    assert at_lo.status == "OPTIMAL" and at_lo.optimal == 100 and at_lo.feasible_calls == 1
+
+    # Beats plain binary search when tight lower bound puts x* close to LO
+    tight = exponential_search_min(100, 1_000_000, lambda x: x >= 106)
+    bin_r = binary_search_min(100, 1_000_000, lambda x: x >= 106)
+    assert tight.status == "OPTIMAL" and tight.optimal == 106
+    assert tight.feasible_calls < bin_r.feasible_calls
+
+    for target in (1, 2, 50, 99, 100):
+        res = exponential_search_min(1, 100, lambda x, t=target: x >= t)
+        assert res.status == "OPTIMAL" and res.optimal == target
+
+    assert exponential_search_min(1, 100, lambda x: False).status == "INFEASIBLE"
+    assert exponential_search_min(10, 5, lambda x: True).status == "INVALID_INPUT"
+    assert exponential_search_min(7, 7, lambda x: x >= 7).optimal == 7
+    assert exponential_search_min(7, 7, lambda x: x >= 8).status == "INFEASIBLE"

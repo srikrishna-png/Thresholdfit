@@ -10,6 +10,7 @@ from .solver import (
     SolveResult,
     binary_search_min,
     build_efficiency_comparison,
+    exponential_search_min,
     linear_scan_min,
     theoretical_max_probes,
 )
@@ -461,6 +462,25 @@ def solve_manifest(
         )
         linear_res: SolveResult | None = primary
         binary_res: SolveResult | None = None
+    elif algorithm == "exponential":
+        primary = exponential_search_min(
+            used_lo,
+            used_hi,
+            fn,
+            record_trace=record_trace,
+            measure_memory=measure_memory,
+        )
+        binary_res = primary
+        linear_res = None
+        if compare_linear:
+            linear_res = linear_scan_min(
+                used_lo,
+                used_hi,
+                fn,
+                max_probes=max_linear_probes,
+                record_trace=record_trace,
+                known_optimal=primary.optimal,
+            )
     else:
         primary = binary_search_min(
             used_lo,

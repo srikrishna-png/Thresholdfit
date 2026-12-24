@@ -425,6 +425,201 @@ def binary_search_max(
     )
 
 
+def exponential_search_min(
+    lo: int,
+    hi: int,
+    feasible_fn: FeasibleFn,
+    *,
+    record_trace: bool = True,
+    measure_memory: bool = False,
+) -> SolveResult:
+    """Galloping (Exponential) Search + Binary Search for smallest feasible x in [lo, hi].
+
+    Runs in O(log(x* - lo + 1)) probes: beats plain binary search when tight lower bounds
+    (like ceil(sum/D)) place x* close to LO, while staying strictly exact across wide ranges.
+    """
+    if lo > hi:
+        return _finalize(
+            status="INVALID_INPUT",
+            optimal=None,
+            lo=lo,
+            hi=hi,
+            algo="exponential_search",
+            strategy="min_feasible_gallop_then_floor_mid",
+            check_times_ms=[],
+            total_solve_ms=0.0,
+            peak_mem_kb=None,
+            trace=[],
+            reason=f"Invalid search bounds: LO ({lo}) > HI ({hi}).",
+        )
+
+    started_trace_mem = False
+    if measure_memory and not tracemalloc.is_tracing():
+        tracemalloc.start()
+        started_trace_mem = True
+    elif measure_memory:
+        tracemalloc.reset_peak()
+
+    check_times: list[float] = []
+    trace: list[ProbeRecord] = []
+    t_total_start = time.perf_counter_ns()
+
+    def _probe(x: int) -> tuple[bool, str, dict[str, Any], float]:
+        t0 = time.perf_counter_ns()
+        ok, detail, meta = _unpack_check(feasible_fn(x))
+        dt_ms = (time.perf_counter_ns() - t0) / 1_000_000.0
+        check_times.append(dt_ms)
+        return ok, detail, meta, dt_ms
+
+    def _finish_mem() -> float | None:
+        if not measure_memory:
+            return None
+        _, peak = tracemalloc.get_traced_memory()
+        if started_trace_mem:
+            tracemalloc.stop()
+        return peak / 1024.0
+
+    # Step 1: check LO first (wins in 1 call when tight auto-LO is already optimal!)
+    step = 1
+    ok, detail, meta, dt_ms = _probe(lo)
+    if record_trace:
+        trace.append(
+            ProbeRecord(
+                step=step,
+                lo=lo,
+                hi=hi,
+                mid=lo,
+                feasible=ok,
+                check_ms=round(dt_ms, 6),
+                remaining_range=1 if ok else (hi - lo),
+                action="found_at_lo" if ok else "gallop_start",
+                detail=detail or ("Lower bound itself is feasible!" if ok else "Starting exponential gallop from LO."),
+                meta=meta,
+            )
+        )
+    if ok:
+        total_ms = (time.perf_counter_ns() - t_total_start) / 1_000_000.0
+        return _finalize(
+            status="OPTIMAL",
+            optimal=lo,
+            lo=lo,
+            hi=hi,
+            algo="exponential_search",
+            strategy="min_feasible_gallop_then_floor_mid",
+            check_times_ms=check_times,
+            total_solve_ms=total_ms,
+            peak_mem_kb=_finish_mem(),
+            trace=trace,
+            reason=f"Exact minimum found immediately at lower bound LO = {lo}.",
+        )
+
+    if lo == hi:
+        total_ms = (time.perf_counter_ns() - t_total_start) / 1_000_000.0
+        return _finalize(
+            status="INFEASIBLE",
+            optimal=None,
+            lo=lo,
+            hi=hi,
+            algo="exponential_search",
+            strategy="min_feasible_gallop_then_floor_mid",
+            check_times_ms=check_times,
+            total_solve_ms=total_ms,
+            peak_mem_kb=_finish_mem(),
+            trace=trace,
+            reason=detail or f"Single-element range [{lo}, {hi}] is infeasible.",
+        )
+
+    # Phase 1: exponential gallop to bracket x* in (prev_fail, cand]
+    prev_fail = lo
+    offset = 1
+    bracket_hi: int | None = None
+    while prev_fail < hi:
+        cand = min(hi, lo + offset)
+        step += 1
+        ok, detail, meta, dt_ms = _probe(cand)
+        if record_trace:
+            trace.append(
+                ProbeRecord(
+                    step=step,
+                    lo=prev_fail + 1,
+                    hi=cand if ok else hi,
+                    mid=cand,
+                    feasible=ok,
+                    check_ms=round(dt_ms, 6),
+                    remaining_range=(cand - prev_fail) if ok else (hi - cand),
+                    action="bracket_found" if ok else f"gallop +{offset * 2}",
+                    detail=detail,
+                    meta=meta,
+                )
+            )
+        if ok:
+            bracket_hi = cand
+            break
+        prev_fail = cand
+        offset *= 2
+
+    if bracket_hi is None:
+        total_ms = (time.perf_counter_ns() - t_total_start) / 1_000_000.0
+        return _finalize(
+            status="INFEASIBLE",
+            optimal=None,
+            lo=lo,
+            hi=hi,
+            algo="exponential_search",
+            strategy="min_feasible_gallop_then_floor_mid",
+            check_times_ms=check_times,
+            total_solve_ms=total_ms,
+            peak_mem_kb=_finish_mem(),
+            trace=trace,
+            reason=detail or f"Even upper bound HI={hi} is infeasible.",
+        )
+
+    # Phase 2: floor-mid binary search inside [prev_fail + 1, bracket_hi]
+    cur_lo = prev_fail + 1
+    cur_hi = bracket_hi
+    while cur_lo < cur_hi:
+        step += 1
+        mid = cur_lo + (cur_hi - cur_lo) // 2
+        ok, detail, meta, dt_ms = _probe(mid)
+        prev_lo, prev_hi = cur_lo, cur_hi
+        if ok:
+            cur_hi = mid
+            action = "hi = mid"
+        else:
+            cur_lo = mid + 1
+            action = "lo = mid + 1"
+        if record_trace:
+            trace.append(
+                ProbeRecord(
+                    step=step,
+                    lo=prev_lo,
+                    hi=prev_hi,
+                    mid=mid,
+                    feasible=ok,
+                    check_ms=round(dt_ms, 6),
+                    remaining_range=cur_hi - cur_lo + 1,
+                    action=action,
+                    detail=detail,
+                    meta=meta,
+                )
+            )
+
+    total_ms = (time.perf_counter_ns() - t_total_start) / 1_000_000.0
+    return _finalize(
+        status="OPTIMAL",
+        optimal=cur_lo,
+        lo=lo,
+        hi=hi,
+        algo="exponential_search",
+        strategy="min_feasible_gallop_then_floor_mid",
+        check_times_ms=check_times,
+        total_solve_ms=total_ms,
+        peak_mem_kb=_finish_mem(),
+        trace=trace,
+        reason=f"Gallop + binary search converged on exact minimum x* = {cur_lo}.",
+    )
+
+
 def linear_scan_min(
     lo: int,
     hi: int,

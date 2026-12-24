@@ -6,7 +6,7 @@ import random
 from typing import Any
 
 from .manifest import build_day_plan, build_optimality_proof, compute_auto_bounds, manifest_feasible_fast, solve_manifest
-from .solver import binary_search_min, linear_scan_min, verify_monotonicity
+from .solver import binary_search_min, exponential_search_min, linear_scan_min, verify_monotonicity
 
 EDGE_CASE_PRESETS: list[dict[str, Any]] = [
     {
@@ -324,6 +324,7 @@ def run_fuzz_test(num_cases: int = 200, seed: int = 42, max_len: int = 35, max_w
 
         fn = lambda cap, _w=weights, _d=days: manifest_feasible_fast(_w, _d, cap)
         b_res = binary_search_min(lo, hi, fn, record_trace=False)
+        e_res = exponential_search_min(lo, hi, fn, record_trace=False)
         l_res = linear_scan_min(lo, hi, fn, record_trace=False)
 
         total_binary_calls += b_res.feasible_calls
@@ -332,6 +333,8 @@ def run_fuzz_test(num_cases: int = 200, seed: int = 42, max_len: int = 35, max_w
         error_msg = None
         if b_res.status != l_res.status or b_res.optimal != l_res.optimal:
             error_msg = f"Mismatch: binary=({b_res.status}, {b_res.optimal}) vs linear=({l_res.status}, {l_res.optimal})"
+        elif e_res.status != l_res.status or e_res.optimal != l_res.optimal:
+            error_msg = f"Mismatch: exponential=({e_res.status}, {e_res.optimal}) vs linear=({l_res.status}, {l_res.optimal})"
         elif b_res.optimal is not None:
             proof = build_optimality_proof(weights, days, lo, hi, b_res.optimal)
             if not proof["proven"]:
