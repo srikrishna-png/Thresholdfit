@@ -1,0 +1,12 @@
+backend/.venv
+.venv
+.mongodb-data
+frontend/node_modules
+tests
+.pytest_cache
+docs
+__pycache__
+*.pyc
+.env
+backend/.env
+*.log
