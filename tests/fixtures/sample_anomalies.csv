@@ -1,0 +1,8 @@
+parcel_id,weight_kg,zone,priority
+P-101,12,A,Standard
+P-102,15,B,Standard
+P-103,14,C,Standard
+P-104,13,D,Express
+P-105,11,A,Standard
+P-106,300,B,Same Day
+P-101,0,C,Standard

@@ -1,0 +1,6 @@
+parcel_id,weight,zone,priority
+PRC-001,10,North,Standard
+PRC-002,20,East,Express
+PRC-003,30,South,Standard
+PRC-004,40,West,Same Day
+PRC-005,50,North,Standard
