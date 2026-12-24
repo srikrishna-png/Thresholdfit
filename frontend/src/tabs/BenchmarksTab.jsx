@@ -46,27 +46,30 @@ export default function BenchmarksTab({ darkMode }) {
 
   function exportCsv() {
     if (!bench?.cases) return;
-    const header = 'case,actual_x,actual_pct,item_count,range_size,binary_calls,binary_avg_ms,binary_p95_ms,binary_sps,linear_calls,linear_ms,linear_capped,check_speedup_x\n';
-    const rows = bench.cases
-      .map((c) =>
-        [
-          c.label,
-          c.actual_x,
-          (c.actual_pct * 100).toFixed(2),
-          c.item_count,
-          c.range_size,
-          c.binary.avg_calls,
-          c.binary.avg_solve_ms,
-          c.binary.avg_p95_check_ms,
-          c.binary.solves_per_sec,
-          c.linear.avg_calls,
-          c.linear.avg_solve_ms,
-          c.linear.capped,
-          c.check_speedup_x,
-        ].join(','),
-      )
-      .join('\n');
-    downloadTextFile('thresholdfit_benchmarks.csv', header + rows, 'text/csv');
+    const header = 'section,label,actual_x,actual_pct,item_count,range_size,binary_calls,binary_avg_ms,binary_p95_ms,binary_sps,linear_calls,linear_ms,linear_capped,check_speedup_x\n';
+    const rowOf = (section, c) =>
+      [
+        section,
+        c.label,
+        c.actual_x,
+        (c.actual_pct * 100).toFixed(2),
+        c.item_count,
+        c.range_size,
+        c.binary.avg_calls,
+        c.binary.avg_solve_ms,
+        c.binary.avg_p95_check_ms,
+        c.binary.solves_per_sec,
+        c.linear.avg_calls,
+        c.linear.avg_solve_ms,
+        c.linear.capped,
+        c.check_speedup_x,
+      ].join(',');
+    const rows = [
+      ...(bench.cases || []).map((c) => rowOf('position', c)),
+      ...(bench.range_sweep || []).map((c) => rowOf('range_sweep', c)),
+      ...(bench.item_sweep || []).map((c) => rowOf('item_sweep', c)),
+    ].join('\n');
+    downloadTextFile('thresholdfit_benchmarks_full.csv', header + rows, 'text/csv');
   }
 
   const textColor = darkMode ? '#cbd5e1' : '#475569';

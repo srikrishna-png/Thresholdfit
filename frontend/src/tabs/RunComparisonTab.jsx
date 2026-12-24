@@ -211,7 +211,7 @@ export default function RunComparisonTab({ runs, batches, selectedBatchId, onRef
                 )}
                 <span>{r.batch_name}</span>
                 <span className="font-mono-code text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-                  D={r.days_limit} · {r.algorithm === 'linear_scan' ? 'LIN' : 'BIN'} · {r.feasible_calls}c
+                  D={r.days_limit} · {r.algorithm === 'linear_scan' ? 'LIN' : r.algorithm === 'exponential_search' ? 'EXP' : 'BIN'} · {r.feasible_calls}c
                 </span>
               </button>
             );
@@ -279,7 +279,7 @@ export default function RunComparisonTab({ runs, batches, selectedBatchId, onRef
                           </div>
                         </td>
                         <td className="py-3 px-3 font-mono-code">
-                          {c.algorithm === 'linear_scan' ? 'Linear' : 'Binary'} / D={c.days_limit}
+                          {c.algorithm === 'linear_scan' ? 'Linear' : c.algorithm === 'exponential_search' ? 'Exp+Bin' : 'Binary'} / D={c.days_limit}
                         </td>
                         <td className="py-3 px-3 font-mono-code font-bold">{fmtNum(c.optimal_capacity)}</td>
                         <td className="py-3 px-3 font-mono-code font-bold">{fmtNum(c.feasible_calls)}</td>

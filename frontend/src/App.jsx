@@ -1,16 +1,27 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { AlertTriangle, X } from 'lucide-react';
 import { api } from './api/client.js';
 import Sidebar from './components/Sidebar.jsx';
 import TopBar from './components/TopBar.jsx';
 import OptimizerTab from './tabs/OptimizerTab.jsx';
-import CargoPlannerTab from './tabs/CargoPlannerTab.jsx';
-import AlgorithmTraceTab from './tabs/AlgorithmTraceTab.jsx';
-import BenchmarksTab from './tabs/BenchmarksTab.jsx';
-import EdgeCaseLabTab from './tabs/EdgeCaseLabTab.jsx';
-import DatasetStudioTab from './tabs/DatasetStudioTab.jsx';
-import RunComparisonTab from './tabs/RunComparisonTab.jsx';
-import HistoryAnalyticsTab from './tabs/HistoryAnalyticsTab.jsx';
-import DocsApiTab from './tabs/DocsApiTab.jsx';
+
+// Lazy-load secondary tabs so the initial JS bundle stays lean and loads faster.
+const CargoPlannerTab = lazy(() => import('./tabs/CargoPlannerTab.jsx'));
+const AlgorithmTraceTab = lazy(() => import('./tabs/AlgorithmTraceTab.jsx'));
+const BenchmarksTab = lazy(() => import('./tabs/BenchmarksTab.jsx'));
+const EdgeCaseLabTab = lazy(() => import('./tabs/EdgeCaseLabTab.jsx'));
+const DatasetStudioTab = lazy(() => import('./tabs/DatasetStudioTab.jsx'));
+const RunComparisonTab = lazy(() => import('./tabs/RunComparisonTab.jsx'));
+const HistoryAnalyticsTab = lazy(() => import('./tabs/HistoryAnalyticsTab.jsx'));
+const DocsApiTab = lazy(() => import('./tabs/DocsApiTab.jsx'));
+
+function TabLoader() {
+  return (
+    <div className="tf-card p-10 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+      Loading view…
+    </div>
+  );
+}
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('optimizer');
@@ -29,6 +40,7 @@ export default function App() {
   const [analytics, setAnalytics] = useState(null);
   const [rangeFilter, setRangeFilter] = useState('all');
   const [lastResult, setLastResult] = useState(null);
+  const [appError, setAppError] = useState('');
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
@@ -55,7 +67,7 @@ export default function App() {
         return spec ? spec.batch_id : list[0]?.batch_id || '';
       });
     } catch {
-      /* ignore if DB offline */
+      /* handled by health indicator */
     }
   }, []);
 
@@ -66,7 +78,7 @@ export default function App() {
         setRuns(rr.runs || []);
         setAnalytics(ar);
       } catch {
-        /* ignore if DB offline */
+        /* handled by health indicator */
       }
     },
     [rangeFilter],
@@ -80,12 +92,20 @@ export default function App() {
 
   async function handleOptimizeComplete(result) {
     setLastResult(result);
+    setAppError('');
     await Promise.all([refreshRunsAndAnalytics(rangeFilter), refreshHealth()]);
   }
 
   async function handleReplayRun(runId) {
+    setAppError('');
     try {
       const doc = await api.getRun(runId);
+      const strategy =
+        doc.algorithm === 'linear_scan'
+          ? 'min_feasible_linear_up'
+          : doc.algorithm === 'exponential_search'
+            ? 'min_feasible_gallop_then_floor_mid'
+            : 'min_feasible_floor_mid';
       setLastResult({
         engine: doc.engine,
         status: doc.status,
@@ -108,7 +128,7 @@ export default function App() {
           lo: doc.lo,
           hi: doc.hi,
           algo: doc.algorithm,
-          strategy: doc.algorithm === 'linear_scan' ? 'min_feasible_linear_up' : 'min_feasible_floor_mid',
+          strategy,
           feasible_calls: doc.feasible_calls,
           total_solve_ms: doc.compute_ms,
           p95_check_ms: doc.p95_check_ms,
@@ -119,8 +139,8 @@ export default function App() {
         linear_result: doc.linear_trace ? { trace: doc.linear_trace, feasible_calls: doc.linear_calls } : null,
       });
       setActiveTab('trace');
-    } catch {
-      /* ignore */
+    } catch (err) {
+      setAppError(`Could not load run ${runId}: ${err.message}`);
     }
   }
 
@@ -155,64 +175,77 @@ export default function App() {
         />
 
         <main className="flex-1 p-5 lg:p-6 overflow-y-auto">
-          <div className="max-w-[1440px] mx-auto">
-            {activeTab === 'optimizer' && (
-              <OptimizerTab
-                batches={batches}
-                selectedBatchId={selectedBatchId}
-                onSelectBatch={setSelectedBatchId}
-                lastResult={lastResult}
-                onOptimizeComplete={handleOptimizeComplete}
-                recentRuns={runs}
-                analytics={analytics}
-                settings={settings}
-                onNavigate={setActiveTab}
-                onReplayRun={handleReplayRun}
-                darkMode={darkMode}
-              />
+          <div className="max-w-[1440px] mx-auto space-y-4">
+            {appError && (
+              <div className="p-3 rounded-xl text-xs bg-rose-500/12 border border-rose-500/30 text-rose-500 flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" /> {appError}
+                </span>
+                <button onClick={() => setAppError('')} className="p-1 hover:bg-rose-500/15 rounded">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             )}
-            {activeTab === 'cargo' && (
-              <CargoPlannerTab lastResult={lastResult} darkMode={darkMode} onNavigate={setActiveTab} />
-            )}
-            {activeTab === 'trace' && (
-              <AlgorithmTraceTab lastResult={lastResult} onNavigate={setActiveTab} />
-            )}
-            {activeTab === 'benchmarks' && <BenchmarksTab darkMode={darkMode} />}
-            {activeTab === 'edges' && (
-              <EdgeCaseLabTab
-                onLoadTrace={(payload) => {
-                  setLastResult(payload);
-                  setActiveTab('trace');
-                }}
-              />
-            )}
-            {activeTab === 'datasets' && (
-              <DatasetStudioTab
-                batches={batches}
-                onRefreshBatches={refreshBatches}
-                onUseBatch={handleUseBatch}
-              />
-            )}
-            {activeTab === 'compare' && (
-              <RunComparisonTab
-                runs={runs}
-                batches={batches}
-                selectedBatchId={selectedBatchId}
-                onRefreshRuns={() => refreshRunsAndAnalytics(rangeFilter)}
-              />
-            )}
-            {activeTab === 'history' && (
-              <HistoryAnalyticsTab
-                runs={runs}
-                analytics={analytics}
-                rangeFilter={rangeFilter}
-                onChangeRange={handleChangeRange}
-                onReplayRun={handleReplayRun}
-                onRefreshRuns={() => refreshRunsAndAnalytics(rangeFilter)}
-                darkMode={darkMode}
-              />
-            )}
-            {activeTab === 'docs' && <DocsApiTab />}
+
+            <Suspense fallback={<TabLoader />}>
+              {activeTab === 'optimizer' && (
+                <OptimizerTab
+                  batches={batches}
+                  selectedBatchId={selectedBatchId}
+                  onSelectBatch={setSelectedBatchId}
+                  lastResult={lastResult}
+                  onOptimizeComplete={handleOptimizeComplete}
+                  recentRuns={runs}
+                  analytics={analytics}
+                  settings={settings}
+                  onNavigate={setActiveTab}
+                  onReplayRun={handleReplayRun}
+                  darkMode={darkMode}
+                />
+              )}
+              {activeTab === 'cargo' && (
+                <CargoPlannerTab lastResult={lastResult} darkMode={darkMode} onNavigate={setActiveTab} />
+              )}
+              {activeTab === 'trace' && (
+                <AlgorithmTraceTab lastResult={lastResult} onNavigate={setActiveTab} />
+              )}
+              {activeTab === 'benchmarks' && <BenchmarksTab darkMode={darkMode} />}
+              {activeTab === 'edges' && (
+                <EdgeCaseLabTab
+                  onLoadTrace={(payload) => {
+                    setLastResult(payload);
+                    setActiveTab('trace');
+                  }}
+                />
+              )}
+              {activeTab === 'datasets' && (
+                <DatasetStudioTab
+                  batches={batches}
+                  onRefreshBatches={refreshBatches}
+                  onUseBatch={handleUseBatch}
+                />
+              )}
+              {activeTab === 'compare' && (
+                <RunComparisonTab
+                  runs={runs}
+                  batches={batches}
+                  selectedBatchId={selectedBatchId}
+                  onRefreshRuns={() => refreshRunsAndAnalytics(rangeFilter)}
+                />
+              )}
+              {activeTab === 'history' && (
+                <HistoryAnalyticsTab
+                  runs={runs}
+                  analytics={analytics}
+                  rangeFilter={rangeFilter}
+                  onChangeRange={handleChangeRange}
+                  onReplayRun={handleReplayRun}
+                  onRefreshRuns={() => refreshRunsAndAnalytics(rangeFilter)}
+                  darkMode={darkMode}
+                />
+              )}
+              {activeTab === 'docs' && <DocsApiTab />}
+            </Suspense>
           </div>
         </main>
       </div>

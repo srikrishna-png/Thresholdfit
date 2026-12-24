@@ -35,6 +35,7 @@ export default function TopBar({
 
   const currentItem = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.id === activeTab);
   const mongoOk = health?.mongodb?.connected;
+  const shortTarget = health?.mongodb?.target?.startsWith('Atlas') ? 'Atlas' : health?.mongodb?.target;
 
   return (
     <header
@@ -137,7 +138,7 @@ export default function TopBar({
               {health === null
                 ? 'Checking…'
                 : mongoOk
-                  ? `${health.mongodb.target} · ${health.mongodb.ping_ms} ms`
+                  ? `${shortTarget} · ${health.mongodb.ping_ms} ms`
                   : 'DB Offline'}
             </span>
           </button>
@@ -169,6 +170,10 @@ export default function TopBar({
               </div>
               {mongoOk && (
                 <div className="space-y-1 text-xs">
+                  <div className="flex justify-between gap-2">
+                    <span style={{ color: 'var(--text-muted)' }}>Target</span>
+                    <span className="font-mono-code font-medium truncate">{health.mongodb.target}</span>
+                  </div>
                   <div className="flex justify-between">
                     <span style={{ color: 'var(--text-muted)' }}>Database</span>
                     <span className="font-mono-code font-medium">{health.mongodb.db_name}</span>

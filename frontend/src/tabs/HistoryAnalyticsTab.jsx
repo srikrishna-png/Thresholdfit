@@ -15,6 +15,7 @@ export default function HistoryAnalyticsTab({
 }) {
   const [statusFilter, setStatusFilter] = useState('');
   const [busyId, setBusyId] = useState(null);
+  const [error, setError] = useState('');
 
   const textColor = darkMode ? '#cbd5e1' : '#475569';
   const gridColor = darkMode ? 'rgba(148,163,184,0.14)' : 'rgba(148,163,184,0.28)';
@@ -23,9 +24,12 @@ export default function HistoryAnalyticsTab({
 
   async function handleDelete(id) {
     setBusyId(id);
+    setError('');
     try {
       await api.deleteRun(id);
       await onRefreshRuns();
+    } catch (e) {
+      setError(`Could not delete run ${id}: ${e.message}`);
     } finally {
       setBusyId(null);
     }
@@ -37,6 +41,11 @@ export default function HistoryAnalyticsTab({
 
   return (
     <div className="space-y-5">
+      {error && (
+        <div className="no-print p-3 rounded-xl text-xs bg-rose-500/12 border border-rose-500/30 text-rose-500">
+          {error}
+        </div>
+      )}
       {/* Controls & Report Print */}
       <div className="no-print tf-card p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex rounded-xl p-1 tf-subtle gap-1 text-xs">
@@ -196,7 +205,9 @@ export default function HistoryAnalyticsTab({
                     <div className="font-semibold">{r.batch_name}</div>
                     <div className="font-mono-code text-[10px]" style={{ color: 'var(--text-muted)' }}>{r.run_id}</div>
                   </td>
-                  <td className="py-2.5 px-3 font-mono-code">{r.algorithm === 'linear_scan' ? 'Linear' : 'Binary'}</td>
+                  <td className="py-2.5 px-3 font-mono-code">
+                    {r.algorithm === 'linear_scan' ? 'Linear' : r.algorithm === 'exponential_search' ? 'Exp+Bin' : 'Binary'}
+                  </td>
                   <td className="py-2.5 px-3">
                     <span
                       className="px-2 py-0.5 rounded-full text-[10.5px] font-bold"

@@ -50,6 +50,33 @@ export default function AlgorithmTraceTab({ lastResult, onNavigate }) {
     return () => clearInterval(id);
   }, [playing, speed, trace.length]);
 
+  // Keyboard shortcuts: Space (Play/Pause), Left/Right arrows (Prev/Next), R (Restart)
+  useEffect(() => {
+    if (trace.length === 0) return;
+    const onKey = (e) => {
+      const tag = (e.target?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setPlaying((p) => {
+          if (!p && stepIdx >= trace.length - 1) setStepIdx(0);
+          return !p;
+        });
+      } else if (e.key === 'ArrowRight') {
+        setPlaying(false);
+        setStepIdx((p) => Math.min(trace.length - 1, p + 1));
+      } else if (e.key === 'ArrowLeft') {
+        setPlaying(false);
+        setStepIdx((p) => Math.max(0, p - 1));
+      } else if (e.key === 'r' || e.key === 'R') {
+        setPlaying(false);
+        setStepIdx(0);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [trace.length, stepIdx]);
+
   if (!lastResult || trace.length === 0) {
     return (
       <div className="tf-card p-10 text-center space-y-3">
@@ -350,7 +377,13 @@ export default function AlgorithmTraceTab({ lastResult, onNavigate }) {
             {/* Binary Search lane */}
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs font-semibold">
-                <span className="text-indigo-500">Binary Search on Answer — O(log R)</span>
+                <span className="text-indigo-500">
+                  {lastResult.result.algo === 'exponential_search'
+                    ? 'Exponential + Binary — O(log(x* - LO))'
+                    : lastResult.result.algo === 'linear_scan'
+                      ? 'Linear Scan — O(x* - LO)'
+                      : 'Binary Search on Answer — O(log R)'}
+                </span>
                 <span className="font-mono-code">
                   {stepIdx + 1} / {trace.length} checks · {fmtMs(lastResult.compute_ms)}
                 </span>

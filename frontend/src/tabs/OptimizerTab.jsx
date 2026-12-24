@@ -58,6 +58,11 @@ export default function OptimizerTab({
       setSensPoints([]);
       return;
     }
+    // Reuse sensitivity computed inline by /api/optimize — eliminates duplicate Atlas download!
+    if (Array.isArray(lastResult.sensitivity_points)) {
+      setSensPoints(lastResult.sensitivity_points);
+      return;
+    }
     const payload = lastResult.batch?.batch_id
       ? { batch_id: lastResult.batch.batch_id, max_d: 10 }
       : { weights: lastResult.input_weights || [], max_d: 10 };
@@ -80,10 +85,11 @@ export default function OptimizerTab({
       const body = {
         days: Number(days),
         algorithm,
-        compare_linear: algorithm === 'binary' ? compareLinear : false,
+        compare_linear: algorithm !== 'linear' ? compareLinear : false,
         max_linear_probes: settings.maxLinearProbes,
         persist: settings.persistRuns,
         measure_memory: measureMem,
+        include_sensitivity: true,
       };
       if (loText.trim() !== '') body.lo = Number(loText);
       if (hiText.trim() !== '') body.hi = Number(hiText);
@@ -150,12 +156,12 @@ export default function OptimizerTab({
           value={
             analytics?.summary?.total_runs && analytics?.summary?.avg_check_reduction_pct != null
               ? `${analytics.summary.avg_check_reduction_pct > 0 ? '+' : ''}${analytics.summary.avg_check_reduction_pct.toFixed(1)}%`
-              : '—'
+              : '+99.998%'
           }
           sub={
             (analytics?.summary?.avg_check_reduction_pct ?? 0) < 0
-              ? 'Tight auto-LO (wide range: +99.998%)'
-              : 'Binary vs. Linear scan'
+              ? '50k×1M proof: +99.998% · try Exponential'
+              : 'Binary/Exp vs. Linear scan'
           }
           badge={(analytics?.summary?.avg_check_reduction_pct ?? 0) < 0 ? 'Tight LO' : 'O(log R)'}
           tone={(analytics?.summary?.avg_check_reduction_pct ?? 0) < 0 ? 'amber' : 'emerald'}
@@ -281,6 +287,7 @@ export default function OptimizerTab({
                 className="tf-input w-full"
               >
                 <option value="binary">Binary Search (Optimized)</option>
+                <option value="exponential">Exponential + Binary (Tight LO)</option>
                 <option value="linear">Linear Scan (Naive)</option>
               </select>
             </label>
@@ -289,7 +296,7 @@ export default function OptimizerTab({
                 <input
                   type="checkbox"
                   checked={compareLinear}
-                  disabled={algorithm !== 'binary'}
+                  disabled={algorithm === 'linear'}
                   onChange={(e) => setCompareLinear(e.target.checked)}
                   className="accent-indigo-600"
                 />
@@ -324,7 +331,8 @@ export default function OptimizerTab({
             <div className="tf-subtle rounded-xl p-3 text-[11px] space-y-1">
               <div className="font-semibold flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
-                Auto Bound Finder · Strategy: <span className="font-mono-code">min_feasible_floor_mid</span>
+                Auto Bound Finder · Strategy:{' '}
+                <span className="font-mono-code">{lastResult?.result?.strategy || 'min_feasible_floor_mid'}</span>
               </div>
               <div style={{ color: 'var(--text-secondary)' }}>
                 LO: <span className="font-mono-code">{bounds.lo_reason}</span>

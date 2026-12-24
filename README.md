@@ -1,7 +1,11 @@
 # ThresholdFit
 
-**Exact Boundary Optimization with Binary Search on Answer & Monotonic Feasibility Checking**  
-*App #1: Multi-Stop Manifest Capacity (Logistics)* — Built with **React + Vite + Tailwind v4 + Chart.js**, **FastAPI**, and **MongoDB**. **Zero Docker required.**
+[![Live Demo](https://img.shields.io/badge/Live_Demo-thresholdfit.vercel.app-4f46e5?style=flat-square&logo=vercel)](https://thresholdfit.vercel.app)
+[![Python](https://img.shields.io/badge/Backend-FastAPI_%2B_PyMongo-0891b2?style=flat-square)](https://fastapi.tiangolo.com)
+[![React](https://img.shields.io/badge/Frontend-React_18_%2B_Vite_6-10b981?style=flat-square)](https://react.dev)
+
+**Exact Boundary Optimization with Binary Search on Answer, Exponential (Galloping) Search & Monotonic Feasibility Checking**  
+*App #1: Multi-Stop Manifest Capacity (Logistics)* — Live at **[thresholdfit.vercel.app](https://thresholdfit.vercel.app)** · Swagger API at **[thresholdfit.vercel.app/docs](https://thresholdfit.vercel.app/docs)**. **Zero Docker required.**
 
 ![ThresholdFit Position Invariance](benchmarks/charts/position_invariance.png)
 

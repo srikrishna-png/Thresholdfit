@@ -11,13 +11,15 @@ export default function EdgeCaseLabTab({ onLoadTrace }) {
   const [fuzzSeed, setFuzzSeed] = useState(42);
   const [fuzzResult, setFuzzResult] = useState(null);
   const [fuzzLoading, setFuzzLoading] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    api.listEdgeCases().then((d) => setPresets(d.presets || [])).catch(() => {});
+    api.listEdgeCases().then((d) => setPresets(d.presets || [])).catch((e) => setError(e.message));
   }, []);
 
   async function runAll() {
     setRunningAll(true);
+    setError('');
     try {
       const r = await api.runEdgeCases(null);
       const next = {};
@@ -25,6 +27,8 @@ export default function EdgeCaseLabTab({ onLoadTrace }) {
         next[item.preset.id] = item;
       });
       setResultsMap(next);
+    } catch (e) {
+      setError(`Failed to run edge cases: ${e.message}`);
     } finally {
       setRunningAll(false);
     }
@@ -32,11 +36,14 @@ export default function EdgeCaseLabTab({ onLoadTrace }) {
 
   async function runSingle(id) {
     setRunningOne(id);
+    setError('');
     try {
       const r = await api.runEdgeCases(id);
       if (r.results?.[0]) {
         setResultsMap((prev) => ({ ...prev, [id]: r.results[0] }));
       }
+    } catch (e) {
+      setError(`Preset '${id}' failed: ${e.message}`);
     } finally {
       setRunningOne(null);
     }
@@ -44,9 +51,12 @@ export default function EdgeCaseLabTab({ onLoadTrace }) {
 
   async function runFuzz() {
     setFuzzLoading(true);
+    setError('');
     try {
       const r = await api.runFuzz({ num_cases: Number(fuzzCount), seed: Number(fuzzSeed) });
       setFuzzResult(r);
+    } catch (e) {
+      setError(`Fuzz test failed: ${e.message}`);
     } finally {
       setFuzzLoading(false);
     }
@@ -57,6 +67,11 @@ export default function EdgeCaseLabTab({ onLoadTrace }) {
 
   return (
     <div className="space-y-5">
+      {error && (
+        <div className="p-3 rounded-xl text-xs bg-rose-500/12 border border-rose-500/30 text-rose-500">
+          {error}
+        </div>
+      )}
       {/* Header action bar */}
       <div className="tf-card p-5 flex flex-wrap items-center justify-between gap-4">
         <div>

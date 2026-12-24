@@ -5,6 +5,82 @@ import { api, fmtNum } from '../api/client.js';
 import DonutRing from '../components/DonutRing.jsx';
 import TruckBaySvg from '../components/TruckBaySvg.jsx';
 
+function computeLocalDayPlan(parcels, maxDays, capacity) {
+  const cap = Math.max(1, Math.round(capacity));
+  const days = [];
+  let cur = [];
+  let curLoad = 0;
+  let oversized = null;
+  let totalWeight = 0;
+
+  const flush = () => {
+    const slack = Math.max(0, cap - curLoad);
+    days.push({
+      day: days.length + 1,
+      load: curLoad,
+      capacity: cap,
+      slack,
+      utilization_pct: Number(((curLoad / cap) * 100).toFixed(2)),
+      parcel_count: cur.length,
+      parcels: cur,
+      parcels_truncated: false,
+      is_over_capacity: curLoad > cap,
+      is_heaviest: false,
+    });
+    cur = [];
+    curLoad = 0;
+  };
+
+  for (let i = 0; i < parcels.length; i += 1) {
+    const p = parcels[i];
+    const w = p.weight;
+    totalWeight += w;
+    if (w > cap) {
+      oversized = p;
+      if (cur.length) flush();
+      cur.push(p);
+      curLoad = w;
+      flush();
+      continue;
+    }
+    if (cur.length && curLoad + w > cap) flush();
+    cur.push(p);
+    curLoad += w;
+  }
+  if (cur.length) flush();
+
+  let heaviest = null;
+  if (days.length) {
+    const mx = Math.max(...days.map((d) => d.load));
+    for (const d of days) {
+      if (d.load === mx && heaviest === null) {
+        d.is_heaviest = true;
+        heaviest = d.day;
+      }
+    }
+  }
+  const daysUsed = days.length;
+  const feasible = oversized === null && daysUsed <= maxDays;
+  const totalCap = daysUsed * cap;
+  return {
+    feasible,
+    capacity: cap,
+    days_used: daysUsed,
+    max_days: maxDays,
+    total_weight: totalWeight,
+    total_slack: feasible ? Math.max(0, totalCap - totalWeight) : 0,
+    utilization_pct: totalCap > 0 ? Number(((totalWeight / totalCap) * 100).toFixed(2)) : 0,
+    heaviest_day: heaviest,
+    days,
+    reason: oversized
+      ? `Parcel ${oversized.parcel_id} (${oversized.weight.toLocaleString()}) exceeds capacity ${cap.toLocaleString()}.`
+      : daysUsed > maxDays
+        ? `Requires ${daysUsed} days, exceeding limit D=${maxDays}.`
+        : `All ${parcels.length.toLocaleString()} parcels fit in ${daysUsed}/${maxDays} day(s).`,
+    parcels_truncated: false,
+  };
+}
+
 export default function CargoPlannerTab({ lastResult, darkMode, onNavigate }) {
   const optimalCap = lastResult?.optimal ?? 60;
   const boundsLo = lastResult?.bounds?.used_lo ?? 1;
@@ -31,9 +107,37 @@ export default function CargoPlannerTab({ lastResult, darkMode, onNavigate }) {
     }
   }, [lastResult]);
 
-  // Live What-If simulation whenever slider moves
+  // Build flat ordered parcel list when small enough for instant 60 FPS client-side What-If drags!
+  const localParcels = useMemo(() => {
+    const days = lastResult?.day_plan?.days || [];
+    const totalExpected = lastResult?.bounds?.parcel_count || lastResult?.input_weights?.length || 0;
+    if (days.length && !lastResult?.day_plan?.parcels_truncated && totalExpected <= 1000) {
+      const flat = [];
+      for (const d of days) for (const p of d.parcels || []) flat.push(p);
+      if (flat.length === totalExpected && flat.length > 0) return flat;
+    }
+    const rawW = lastResult?.slider_weights || lastResult?.input_weights;
+    if (Array.isArray(rawW) && rawW.length > 0 && rawW.length <= 1000) {
+      return rawW.map((w, i) => ({
+        seq: i,
+        parcel_id: `PRC-${String(i + 1).padStart(5, '0')}`,
+        weight: w,
+        zone: 'General',
+        priority: 'Standard',
+      }));
+    }
+    return null;
+  }, [lastResult]);
+
+  // Live What-If simulation: instant JS for <= 1,000 parcels, debounced AbortController API fallback for huge batches.
   useEffect(() => {
     if (!lastResult || (!batchId && !inlineWeights)) return;
+    if (localParcels) {
+      setPlan(computeLocalDayPlan(localParcels, daysLimit, capacity));
+      setLoading(false);
+      return;
+    }
+    const ctrl = new AbortController();
     const timer = setTimeout(async () => {
       setLoading(true);
       try {
@@ -43,18 +147,26 @@ export default function CargoPlannerTab({ lastResult, darkMode, onNavigate }) {
           days: daysLimit,
           capacity: Math.max(1, Math.round(capacity)),
         });
-        setPlan(res);
+        if (!ctrl.signal.aborted) setPlan(res);
       } catch {
         /* ignore transient */
       } finally {
-        setLoading(false);
+        if (!ctrl.signal.aborted) setLoading(false);
       }
-    }, 120);
-    return () => clearTimeout(timer);
-  }, [capacity, batchId, inlineWeights, daysLimit, lastResult]);
+    }, 150);
+    return () => {
+      ctrl.abort();
+      clearTimeout(timer);
+    };
+  }, [capacity, batchId, inlineWeights, daysLimit, lastResult, localParcels]);
 
   useEffect(() => {
-    if (!lastResult || (!batchId && !inlineWeights)) return;
+    if (!lastResult) return;
+    if (Array.isArray(lastResult.sensitivity_points)) {
+      setSensPoints(lastResult.sensitivity_points);
+      return;
+    }
+    if (!batchId && !inlineWeights) return;
     const cnt = lastResult.bounds?.parcel_count || inlineWeights?.length || 0;
     if (cnt === 0 || cnt > 5000) return;
     api

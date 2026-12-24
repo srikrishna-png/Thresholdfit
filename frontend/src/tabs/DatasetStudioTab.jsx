@@ -353,7 +353,7 @@ export default function DatasetStudioTab({ batches, onRefreshBatches, onUseBatch
               Upload CSV or JSON Manifest
             </h3>
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              CSV accepts <span className="font-mono-code">weight</span> or <span className="font-mono-code">weight_kg</span> (optional <span className="font-mono-code">parcel_id, zone, priority</span>). Automatically validated via IQR/MAD Anomaly Detector!
+              CSV accepts <span className="font-mono-code">weight</span> or <span className="font-mono-code">weight_kg</span> (optional <span className="font-mono-code">parcel_id, zone, priority</span>). Automatically validated via IQR/MAD Anomaly Detector. Deployed Vercel serverless uploads cap at <strong>4.5 MB</strong>.
             </p>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
