@@ -1,0 +1,23 @@
+# Environments & secrets
+.env
+backend/.env
+*.local
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+backend/.venv/
+.pytest_cache/
+
+# Node / React
+frontend/node_modules/
+frontend/dist/
+
+# Local MongoDB data (if running standalone mongod)
+.mongodb-data/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+*.log

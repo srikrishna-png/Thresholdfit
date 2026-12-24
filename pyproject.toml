@@ -1,0 +1,9 @@
+[project]
+name = "thresholdfit"
+version = "1.0.0"
+description = "Binary Search on Answer capacity optimizer with FastAPI, React, and MongoDB."
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
