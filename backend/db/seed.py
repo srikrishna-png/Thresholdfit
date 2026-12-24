@@ -70,7 +70,7 @@ def _spec_batches() -> list[dict[str, Any]]:
 
 
 def seed_demo_data(db: Database, *, seed_initial_runs: bool = True) -> dict[str, Any]:
-    ensure_schema(db)
+    ensure_schema(db, force=True)
     created: list[str] = []
     skipped: list[str] = []
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from pymongo.errors import PyMongoError
 
 from backend.algo.manifest import build_day_plan, compute_sensitivity, solve_manifest
@@ -44,7 +44,7 @@ def _resolve_weights(
 
 
 @router.post("/optimize")
-def optimize(req: OptimizeRequest) -> dict:
+def optimize(req: OptimizeRequest, response: Response) -> dict:
     batch, weights, meta, agg_stats, db_ms = _resolve_weights(req.batch_id, req.weights, include_meta=True)
     linear_cap = min(req.max_linear_probes or settings.max_linear_probes, 50_000)
 
@@ -66,6 +66,16 @@ def optimize(req: OptimizeRequest) -> dict:
     comp = out.get("comparison")
     total_ms = round(db_ms + res["total_solve_ms"], 4)
 
+    # Inline sensitivity eliminates the redundant second Atlas download from OptimizerTab!
+    sens_points = None
+    if req.include_sensitivity and out["status"] == "OPTIMAL" and 0 < len(weights) <= 5000:
+        sens_points = compute_sensitivity(weights, max_d=14)
+
+    # Include compact parcel weights for small batches so Cargo Planner What-If slider runs locally at 60 FPS!
+    if len(weights) <= 1000:
+        out["slider_weights"] = weights
+
+    out["sensitivity_points"] = sens_points
     out["db_load_ms"] = db_ms
     out["compute_ms"] = res["total_solve_ms"]
     out["total_end_to_end_ms"] = total_ms
@@ -73,6 +83,11 @@ def optimize(req: OptimizeRequest) -> dict:
     out["db_agg_bounds"] = agg_stats
     out["run_id"] = None
     out["persisted"] = False
+
+    # Lean day_plan in MongoDB when batch is large (> 500 parcels) to keep Atlas docs small & fast.
+    persisted_day_plan = out.get("day_plan")
+    if persisted_day_plan and len(weights) > 500:
+        persisted_day_plan = {k: v for k, v in persisted_day_plan.items() if k != "days"}
 
     if req.persist:
         try:
@@ -108,7 +123,7 @@ def optimize(req: OptimizeRequest) -> dict:
                     "trace": res["trace"],
                     "linear_trace": out["linear_result"]["trace"][:200] if out.get("linear_result") else None,
                     "monotonicity": out.get("monotonicity"),
-                    "day_plan": out.get("day_plan"),
+                    "day_plan": persisted_day_plan,
                     "bounds": out.get("bounds"),
                     "theoretical_max_probes": out.get("theoretical_max_probes"),
                     "reason": out.get("reason", ""),
@@ -119,6 +134,7 @@ def optimize(req: OptimizeRequest) -> dict:
         except PyMongoError as exc:
             out["persist_warning"] = f"Solved successfully, but could not save to MongoDB: {exc}"
 
+    response.headers["Server-Timing"] = f"db;dur={db_ms:.2f}, algo;dur={res['total_solve_ms']:.3f}"
     return out
 
 

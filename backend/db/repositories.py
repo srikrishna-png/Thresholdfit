@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import threading
 import time
 import uuid
+from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -13,6 +15,39 @@ from pymongo.database import Database
 from .schema import ensure_schema
 
 INSERT_CHUNK_SIZE = 5000
+
+# In-memory LRU batch cache keyed by (db_name, batch_id, version).
+# Dramatically cuts repeat Atlas downloads across Optimize, Sensitivity, and What-If requests.
+_cache_lock = threading.Lock()
+_batch_cache: OrderedDict[tuple[str, str], tuple[int, dict[str, Any], list[int], list[dict[str, Any]] | None, dict[str, Any]]] = OrderedDict()
+_BATCH_CACHE_MAX_ITEMS = 12
+_BATCH_CACHE_MAX_PARCELS = 20_000
+
+
+def _cache_get(db_name: str, batch_id: str):
+    key = (db_name, batch_id)
+    with _cache_lock:
+        entry = _batch_cache.get(key)
+        if entry is not None:
+            _batch_cache.move_to_end(key)
+            return entry
+    return None
+
+
+def _cache_put(db_name: str, batch_id: str, version: int, batch_doc: dict[str, Any], weights: list[int], meta: list[dict[str, Any]] | None, agg_stats: dict[str, Any]) -> None:
+    if len(weights) > _BATCH_CACHE_MAX_PARCELS:
+        return
+    key = (db_name, batch_id)
+    with _cache_lock:
+        _batch_cache[key] = (version, batch_doc, weights, meta, agg_stats)
+        _batch_cache.move_to_end(key)
+        while len(_batch_cache) > _BATCH_CACHE_MAX_ITEMS:
+            _batch_cache.popitem(last=False)
+
+
+def _cache_invalidate(db_name: str, batch_id: str) -> None:
+    with _cache_lock:
+        _batch_cache.pop((db_name, batch_id), None)
 
 
 def _now_iso() -> datetime:
@@ -41,7 +76,7 @@ def create_batch_with_parcels(
     description: str = "",
     batch_id: str | None = None,
 ) -> dict[str, Any]:
-    ensure_schema(db)
+    ensure_schema(db, force=False)
     bid = batch_id or f"batch-{uuid.uuid4().hex[:10]}"
     weights = [int(p["weight"]) for p in parcels]
     count = len(weights)
@@ -119,6 +154,13 @@ def load_batch_weights_and_bounds(
     if batch is None:
         return None, [], None, {}, round((time.perf_counter_ns() - t0) / 1_000_000.0, 3)
 
+    version = int(batch.get("version", 1))
+    cached = _cache_get(db.name, batch_id)
+    if cached is not None and cached[0] == version:
+        _, c_batch, c_weights, c_meta, c_agg = cached
+        if (not include_meta) or (c_meta is not None) or (len(c_weights) > 5000):
+            return c_batch, c_weights, c_meta if include_meta else None, c_agg, round((time.perf_counter_ns() - t0) / 1_000_000.0, 3)
+
     agg = list(
         db["parcels"].aggregate(
             [
@@ -153,14 +195,17 @@ def load_batch_weights_and_bounds(
         if meta_list is not None:
             meta_list.append(doc)
 
+    ser_batch = _serialize_doc(batch) or {}
+    _cache_put(db.name, batch_id, version, ser_batch, weights, meta_list, agg_stats)
     db_load_ms = round((time.perf_counter_ns() - t0) / 1_000_000.0, 3)
-    return _serialize_doc(batch), weights, meta_list, agg_stats, db_load_ms
+    return ser_batch, weights, meta_list, agg_stats, db_load_ms
 
 
 def delete_batch(db: Database, batch_id: str) -> bool:
     ensure_schema(db)
     res = db["batches"].delete_one({"batch_id": batch_id})
     db["parcels"].delete_many({"batch_id": batch_id})
+    _cache_invalidate(db.name, batch_id)
     return res.deleted_count > 0
 
 
@@ -235,83 +280,72 @@ def get_analytics(db: Database, range_key: str = "all") -> dict[str, Any]:
     elif range_key == "30d":
         match["created_at"] = {"$gte": now - timedelta(days=30)}
 
-    summary_agg = list(
+    # Single $facet pipeline cuts 5 sequential MongoDB round-trips down to 1.
+    facet_res = list(
         db["optimization_runs"].aggregate(
             [
                 {"$match": match},
                 {
-                    "$group": {
-                        "_id": None,
-                        "total_runs": {"$sum": 1},
-                        "avg_checks": {"$avg": "$feasible_calls"},
-                        "avg_solve_ms": {"$avg": "$total_solve_ms"},
-                        "avg_p95_ms": {"$avg": "$p95_check_ms"},
-                        "avg_utilization_pct": {"$avg": "$utilization_pct"},
-                        "avg_check_reduction_pct": {"$avg": "$check_reduction_pct"},
-                        "max_parcel_count": {"$max": "$parcel_count"},
+                    "$facet": {
+                        "summary": [
+                            {
+                                "$group": {
+                                    "_id": None,
+                                    "total_runs": {"$sum": 1},
+                                    "avg_checks": {"$avg": "$feasible_calls"},
+                                    "avg_solve_ms": {"$avg": "$total_solve_ms"},
+                                    "avg_p95_ms": {"$avg": "$p95_check_ms"},
+                                    "avg_utilization_pct": {"$avg": "$utilization_pct"},
+                                    "avg_check_reduction_pct": {"$avg": "$check_reduction_pct"},
+                                    "max_parcel_count": {"$max": "$parcel_count"},
+                                }
+                            }
+                        ],
+                        "by_status": [{"$group": {"_id": "$status", "count": {"$sum": 1}}}],
+                        "by_algorithm": [
+                            {
+                                "$group": {
+                                    "_id": "$algorithm",
+                                    "count": {"$sum": 1},
+                                    "avg_checks": {"$avg": "$feasible_calls"},
+                                    "avg_solve_ms": {"$avg": "$total_solve_ms"},
+                                }
+                            }
+                        ],
+                        "size_buckets": [
+                            {
+                                "$bucket": {
+                                    "groupBy": {"$ifNull": ["$parcel_count", 0]},
+                                    "boundaries": [0, 10, 100, 1000, 10000, 1000000],
+                                    "default": "1M+",
+                                    "output": {"count": {"$sum": 1}},
+                                }
+                            }
+                        ],
+                        "daily_trend": [
+                            {
+                                "$group": {
+                                    "_id": {"$dateToString": {"format": "%Y-%m-%d", "date": "$created_at"}},
+                                    "runs": {"$sum": 1},
+                                    "avg_solve_ms": {"$avg": "$total_solve_ms"},
+                                    "avg_checks": {"$avg": "$feasible_calls"},
+                                }
+                            },
+                            {"$sort": {"_id": 1}},
+                            {"$limit": 30},
+                        ],
                     }
                 },
             ]
         )
     )
-    summary = summary_agg[0] if summary_agg else {}
+    facets = facet_res[0] if facet_res else {}
+    summary = facets.get("summary", [{}])[0] if facets.get("summary") else {}
     summary.pop("_id", None)
-
-    status_agg = list(
-        db["optimization_runs"].aggregate(
-            [
-                {"$match": match},
-                {"$group": {"_id": "$status", "count": {"$sum": 1}}},
-            ]
-        )
-    )
-    algo_agg = list(
-        db["optimization_runs"].aggregate(
-            [
-                {"$match": match},
-                {
-                    "$group": {
-                        "_id": "$algorithm",
-                        "count": {"$sum": 1},
-                        "avg_checks": {"$avg": "$feasible_calls"},
-                        "avg_solve_ms": {"$avg": "$total_solve_ms"},
-                    }
-                },
-            ]
-        )
-    )
-    size_buckets_agg = list(
-        db["optimization_runs"].aggregate(
-            [
-                {"$match": match},
-                {
-                    "$bucket": {
-                        "groupBy": {"$ifNull": ["$parcel_count", 0]},
-                        "boundaries": [0, 10, 100, 1000, 10000, 1000000],
-                        "default": "1M+",
-                        "output": {"count": {"$sum": 1}},
-                    }
-                },
-            ]
-        )
-    )
-    daily_trend_agg = list(
-        db["optimization_runs"].aggregate(
-            [
-                {"$match": match},
-                {
-                    "$group": {
-                        "_id": {"$dateToString": {"format": "%Y-%m-%d", "date": "$created_at"}},
-                        "runs": {"$sum": 1},
-                        "avg_solve_ms": {"$avg": "$total_solve_ms"},
-                        "avg_checks": {"$avg": "$feasible_calls"},
-                    }
-                },
-                {"$sort": {"_id": 1}},
-                {"$limit": 30},
-            ]
-        )
-    )
+    status_agg = facets.get("by_status", [])
+    algo_agg = facets.get("by_algorithm", [])
+    size_buckets_agg = facets.get("size_buckets", [])
+    daily_trend_agg = facets.get("daily_trend", [])
 
     bucket_labels = {
         0: "0–9",

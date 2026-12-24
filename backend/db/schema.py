@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from pymongo import ASCENDING, DESCENDING
 from pymongo.database import Database
 from pymongo.errors import CollectionInvalid, OperationFailure
@@ -39,8 +41,14 @@ BATCHES_VALIDATOR = {
 
 
 def ensure_schema(db: Database, *, force: bool = False) -> None:
-    if not force and is_schema_ready(db.name):
-        return
+    if not force:
+        if is_schema_ready(db.name):
+            return
+        # On Vercel serverless, skip 8 sequential cold-start DDL/index round-trips on normal reads.
+        # Schema & indexes are created during seeding / batch creation (force=True).
+        if os.getenv("VERCEL"):
+            mark_schema_ready(db.name)
+            return
 
     existing = set(db.list_collection_names())
     validators = {

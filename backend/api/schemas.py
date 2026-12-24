@@ -13,11 +13,12 @@ class OptimizeRequest(BaseModel):
     days: int = Field(default=3, ge=1)
     lo: int | None = Field(default=None, ge=0)
     hi: int | None = Field(default=None, ge=0)
-    algorithm: Literal["binary", "linear"] = "binary"
+    algorithm: Literal["binary", "exponential", "linear"] = "binary"
     compare_linear: bool = True
     max_linear_probes: int | None = Field(default=None, ge=1, le=50_000)
     persist: bool = True
     measure_memory: bool = False
+    include_sensitivity: bool = True
     label: str | None = None
 
 
