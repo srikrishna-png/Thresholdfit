@@ -81,11 +81,17 @@ export default function HistoryAnalyticsTab({
       </div>
 
       {/* Aggregation KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         <KpiCard label="Total Runs" value={fmtNum(analytics?.summary?.total_runs ?? 0)} tone="indigo" />
-        <KpiCard label="Avg Checks" value={fmtNum(analytics?.summary?.avg_checks ?? 0, 1)} tone="cyan" />
+        <KpiCard label="Avg Checks" value={fmtNum(analytics?.summary?.avg_checks ?? 0, 1)} sub={analytics?.summary?.avg_check_reduction_pct != null ? `Reduction: ${analytics.summary.avg_check_reduction_pct.toFixed(1)}%` : undefined} tone="cyan" />
         <KpiCard label="Avg Utilization" value={`${(analytics?.summary?.avg_utilization_pct ?? 0).toFixed(1)}%`} tone="emerald" />
-        <KpiCard label="Avg Solve Time" value={fmtMs(analytics?.summary?.avg_solve_ms ?? 0)} tone="amber" />
+        <KpiCard label="Avg Solve Time" value={fmtMs(analytics?.summary?.avg_solve_ms ?? 0)} sub={`Avg p95: ${fmtMs(analytics?.summary?.avg_p95_ms ?? 0)}`} tone="amber" />
+        <KpiCard
+          label="By Algorithm"
+          value={(analytics?.by_algorithm || []).length || '—'}
+          sub={(analytics?.by_algorithm || []).map((a) => `${a.algorithm === 'linear_scan' ? 'LIN' : a.algorithm === 'exponential_search' ? 'EXP' : 'BIN'}:${a.count}`).join(' · ') || 'No runs yet'}
+          tone="indigo"
+        />
       </div>
 
       {/* Analytics Charts */}
@@ -194,6 +200,7 @@ export default function HistoryAnalyticsTab({
                 <th className="py-2.5 px-3">Optimal x*</th>
                 <th className="py-2.5 px-3">Checks</th>
                 <th className="py-2.5 px-3">DB + Compute</th>
+                <th className="py-2.5 px-3">Peak Space</th>
                 <th className="py-2.5 px-3">Fill %</th>
                 <th className="no-print py-2.5 px-4 text-right">Actions</th>
               </tr>
@@ -232,6 +239,9 @@ export default function HistoryAnalyticsTab({
                   <td className="py-2.5 px-3 font-mono-code">
                     {fmtMs(r.db_load_ms)} + {fmtMs(r.compute_ms)}
                   </td>
+                  <td className="py-2.5 px-3 font-mono-code text-cyan-500">
+                    {r.peak_mem_kb != null ? `${fmtNum(r.peak_mem_kb, 2)} KB` : '—'}
+                  </td>
                   <td className="py-2.5 px-3 font-mono-code">{r.utilization_pct ?? 0}%</td>
                   <td className="no-print py-2.5 px-4 text-right whitespace-nowrap space-x-1">
                     <button onClick={() => onReplayRun(r.run_id)} className="tf-btn-ghost py-1 px-2 text-[11px]" title="Replay in Trace">
@@ -251,7 +261,7 @@ export default function HistoryAnalyticsTab({
               ))}
               {filteredRuns.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="py-8 text-center" style={{ color: 'var(--text-muted)' }}>
+                  <td colSpan={10} className="py-8 text-center" style={{ color: 'var(--text-muted)' }}>
                     No runs match this filter yet.
                   </td>
                 </tr>

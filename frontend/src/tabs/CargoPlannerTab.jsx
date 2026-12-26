@@ -141,12 +141,15 @@ export default function CargoPlannerTab({ lastResult, darkMode, onNavigate }) {
     const timer = setTimeout(async () => {
       setLoading(true);
       try {
-        const res = await api.whatIf({
-          batch_id: batchId,
-          weights: batchId ? null : inlineWeights,
-          days: daysLimit,
-          capacity: Math.max(1, Math.round(capacity)),
-        });
+        const res = await api.whatIf(
+          {
+            batch_id: batchId,
+            weights: batchId ? null : inlineWeights,
+            days: daysLimit,
+            capacity: Math.max(1, Math.round(capacity)),
+          },
+          { signal: ctrl.signal },
+        );
         if (!ctrl.signal.aborted) setPlan(res);
       } catch {
         /* ignore transient */

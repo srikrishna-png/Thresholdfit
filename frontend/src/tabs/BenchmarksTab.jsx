@@ -46,7 +46,7 @@ export default function BenchmarksTab({ darkMode }) {
 
   function exportCsv() {
     if (!bench?.cases) return;
-    const header = 'section,label,actual_x,actual_pct,item_count,range_size,binary_calls,binary_avg_ms,binary_p95_ms,binary_sps,linear_calls,linear_ms,linear_capped,check_speedup_x\n';
+    const header = 'section,label,actual_x,actual_pct,item_count,range_size,binary_calls,binary_avg_ms,binary_median_ms,binary_p95_ms,binary_sps,binary_peak_mem_kb,exp_calls,exp_avg_ms,linear_calls,linear_ms,linear_capped,check_speedup_x,time_speedup_x\n';
     const rowOf = (section, c) =>
       [
         section,
@@ -57,12 +57,17 @@ export default function BenchmarksTab({ darkMode }) {
         c.range_size,
         c.binary.avg_calls,
         c.binary.avg_solve_ms,
+        c.binary.median_solve_ms ?? '',
         c.binary.avg_p95_check_ms,
         c.binary.solves_per_sec,
+        c.binary.peak_mem_kb ?? '',
+        c.exponential?.avg_calls ?? '',
+        c.exponential?.avg_solve_ms ?? '',
         c.linear.avg_calls,
         c.linear.avg_solve_ms,
         c.linear.capped,
         c.check_speedup_x,
+        c.time_speedup_x ?? '',
       ].join(',');
     const rows = [
       ...(bench.cases || []).map((c) => rowOf('position', c)),
@@ -76,9 +81,11 @@ export default function BenchmarksTab({ darkMode }) {
   const gridColor = darkMode ? 'rgba(148,163,184,0.14)' : 'rgba(148,163,184,0.28)';
 
   const sweep = bench?.range_sweep || [];
+  const itemSweep = bench?.item_sweep || [];
   const cases = bench?.cases || [];
   const maxSpeedup = cases.reduce((m, c) => Math.max(m, c.check_speedup_x || 0), 0);
   const avgBinMs = cases.length ? cases.reduce((s, c) => s + c.binary.avg_solve_ms, 0) / cases.length : 0;
+  const maxBinMemKb = cases.reduce((m, c) => (c.binary?.peak_mem_kb != null ? Math.max(m, c.binary.peak_mem_kb) : m), 0);
 
   // Complexity Playground predictions
   const predBinary = Math.ceil(Math.log2(Math.max(2, playRange))) + 1;
@@ -188,6 +195,17 @@ export default function BenchmarksTab({ darkMode }) {
                           backgroundColor: 'rgba(79,70,229,0.15)',
                           tension: 0.2,
                         },
+                        ...(sweep.some((s) => s.exponential)
+                          ? [
+                              {
+                                label: 'Exponential + Binary',
+                                data: sweep.map((s) => s.exponential?.avg_calls),
+                                borderColor: '#06b6d4',
+                                borderDash: [4, 3],
+                                tension: 0.2,
+                              },
+                            ]
+                          : []),
                       ],
                     }}
                     options={{
@@ -227,9 +245,20 @@ export default function BenchmarksTab({ darkMode }) {
                         {
                           label: 'Binary Search (ms)',
                           data: sweep.map((s) => s.binary.avg_solve_ms),
-                          borderColor: '#0ea5e9',
+                          borderColor: '#4f46e5',
                           tension: 0.2,
                         },
+                        ...(sweep.some((s) => s.exponential)
+                          ? [
+                              {
+                                label: 'Exponential + Binary (ms)',
+                                data: sweep.map((s) => s.exponential?.avg_solve_ms),
+                                borderColor: '#06b6d4',
+                                borderDash: [4, 3],
+                                tension: 0.2,
+                              },
+                            ]
+                          : []),
                       ],
                     }}
                     options={{
@@ -272,6 +301,16 @@ export default function BenchmarksTab({ darkMode }) {
                           backgroundColor: '#4f46e5',
                           borderRadius: 6,
                         },
+                        ...(cases.some((c) => c.exponential)
+                          ? [
+                              {
+                                label: 'Exponential + Binary Calls',
+                                data: cases.map((c) => c.exponential?.avg_calls),
+                                backgroundColor: '#06b6d4',
+                                borderRadius: 6,
+                              },
+                            ]
+                          : []),
                       ],
                     }}
                     options={{
@@ -309,8 +348,15 @@ export default function BenchmarksTab({ darkMode }) {
 
           {/* Required Exact Metrics Table */}
           <div className="tf-card overflow-hidden">
-            <div className="px-5 py-3 border-b font-bold text-sm" style={{ borderColor: 'var(--border)' }}>
-              Required Benchmark Table (M = {fmtNum(bench.item_count)}, R = {fmtNum(bench.range_hi)}, 5-run avg)
+            <div className="px-5 py-3 border-b flex flex-wrap items-center justify-between gap-2" style={{ borderColor: 'var(--border)' }}>
+              <span className="font-bold text-sm">
+                Required Benchmark Table (M = {fmtNum(bench.item_count)}, R = {fmtNum(bench.range_hi)}, 5-run avg)
+              </span>
+              {maxBinMemKb > 0 && (
+                <span className="text-xs font-mono-code text-cyan-500">
+                  Max Aux Solver Space (no trace): {fmtNum(maxBinMemKb, 2)} KB (O(1))
+                </span>
+              )}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
@@ -318,26 +364,32 @@ export default function BenchmarksTab({ darkMode }) {
                   <tr className="text-left whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
                     <th className="py-2.5 px-4">Case</th>
                     <th className="py-2.5 px-3">True x*</th>
-                    <th className="py-2.5 px-3">Days (D)</th>
-                    <th className="py-2.5 px-3">Binary Calls</th>
-                    <th className="py-2.5 px-3">Binary Avg ms</th>
-                    <th className="py-2.5 px-3">Binary p95 ms</th>
-                    <th className="py-2.5 px-3">Binary Solves/s</th>
+                    <th className="py-2.5 px-3">D</th>
+                    <th className="py-2.5 px-3">Bin / Max</th>
+                    <th className="py-2.5 px-3">Exp Calls</th>
+                    <th className="py-2.5 px-3">Bin Avg (Med)</th>
+                    <th className="py-2.5 px-3">Min–Max ms</th>
+                    <th className="py-2.5 px-3">p95 ms</th>
+                    <th className="py-2.5 px-3">Solves/s</th>
+                    <th className="py-2.5 px-3">Aux KB</th>
                     <th className="py-2.5 px-3">Linear Calls</th>
                     <th className="py-2.5 px-3">Linear ms</th>
-                    <th className="py-2.5 px-4">Speedup</th>
+                    <th className="py-2.5 px-4">Speedup (C / T)</th>
                   </tr>
                 </thead>
                 <tbody>
                   {cases.map((c) => (
-                    <tr key={c.label} className="border-t font-mono-code" style={{ borderColor: 'var(--border)' }}>
+                    <tr key={c.label} className="border-t font-mono-code whitespace-nowrap" style={{ borderColor: 'var(--border)' }}>
                       <td className="py-2.5 px-4 font-sans font-bold">{c.label}</td>
                       <td className="py-2.5 px-3">{fmtNum(c.actual_x)} ({(c.actual_pct * 100).toFixed(2)}%)</td>
                       <td className="py-2.5 px-3">{fmtNum(c.days)}</td>
-                      <td className="py-2.5 px-3 text-indigo-500 font-bold">{fmtNum(c.binary.avg_calls)}</td>
-                      <td className="py-2.5 px-3">{fmtMs(c.binary.avg_solve_ms)}</td>
+                      <td className="py-2.5 px-3 text-indigo-500 font-bold">{fmtNum(c.binary.avg_calls)} / {c.theoretical_max_binary_probes ?? '—'}</td>
+                      <td className="py-2.5 px-3 text-cyan-500 font-semibold">{c.exponential ? fmtNum(c.exponential.avg_calls) : '—'}</td>
+                      <td className="py-2.5 px-3">{fmtMs(c.binary.avg_solve_ms)} ({fmtMs(c.binary.median_solve_ms)})</td>
+                      <td className="py-2.5 px-3">{fmtMs(c.binary.min_solve_ms)}–{fmtMs(c.binary.max_solve_ms)}</td>
                       <td className="py-2.5 px-3">{fmtMs(c.binary.avg_p95_check_ms)}</td>
                       <td className="py-2.5 px-3">{fmtNum(c.binary.solves_per_sec, 2)}</td>
+                      <td className="py-2.5 px-3 text-cyan-500">{c.binary.peak_mem_kb != null ? fmtNum(c.binary.peak_mem_kb, 2) : '—'}</td>
                       <td className="py-2.5 px-3 text-rose-500">
                         {fmtNum(c.linear.avg_calls)}
                         {c.linear.capped ? '*' : ''}
@@ -346,15 +398,111 @@ export default function BenchmarksTab({ darkMode }) {
                         {fmtMs(c.linear.avg_solve_ms)}
                         {c.linear.capped ? '*' : ''}
                       </td>
-                      <td className="py-2.5 px-4 font-bold text-emerald-500">{fmtNum(c.check_speedup_x, 0)}×</td>
+                      <td className="py-2.5 px-4 font-bold text-emerald-500">{fmtNum(c.check_speedup_x, 0)}× / {c.time_speedup_x != null ? `${fmtNum(c.time_speedup_x, 0)}×` : '—'}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
             <div className="px-5 py-2.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              * Linear scan capped at {fmtNum(bench.linear_cap)} measured probes; full count &amp; solve time are honestly extrapolated from measured avg check latency.
+              * Linear scan capped at {fmtNum(bench.linear_cap)} measured probes; full count &amp; solve time are conservatively extrapolated from early-exit avg check latency. Aux KB measured via separate untimed <code>tracemalloc</code> pass (<code>record_trace=False</code>).
             </div>
+          </div>
+
+          {/* Range Sweep & Item-Count Sweep (proving O(log R) calls, O(M) time, O(1) space!) */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            {sweep.length > 0 && (
+              <div className="tf-card overflow-hidden">
+                <div className="px-5 py-3 border-b font-bold text-sm" style={{ borderColor: 'var(--border)' }}>
+                  Search-Range Scaling Sweep (M = {fmtNum(bench.item_count)}, x* ≈ 50%)
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs font-mono-code">
+                    <thead className="tf-subtle">
+                      <tr className="text-left whitespace-nowrap font-sans" style={{ color: 'var(--text-muted)' }}>
+                        <th className="py-2 px-3">Range R</th>
+                        <th className="py-2 px-3">Bin / Max</th>
+                        <th className="py-2 px-3">Exp</th>
+                        <th className="py-2 px-3">Bin ms</th>
+                        <th className="py-2 px-3">Lin Calls</th>
+                        <th className="py-2 px-3">Cut %</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sweep.map((s) => (
+                        <tr key={s.range_size} className="border-t" style={{ borderColor: 'var(--border)' }}>
+                          <td className="py-2 px-3 font-bold">{fmtNum(s.range_size)}</td>
+                          <td className="py-2 px-3 text-indigo-500">{fmtNum(s.binary.avg_calls)} / {s.theoretical_max_binary_probes}</td>
+                          <td className="py-2 px-3 text-cyan-500">{s.exponential ? fmtNum(s.exponential.avg_calls) : '—'}</td>
+                          <td className="py-2 px-3">{fmtMs(s.binary.avg_solve_ms)}</td>
+                          <td className="py-2 px-3 text-rose-500">{fmtNum(s.linear.avg_calls)}{s.linear.capped ? '*' : ''}</td>
+                          <td className="py-2 px-3 text-emerald-500 font-bold">{s.check_reduction_pct.toFixed(2)}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {itemSweep.length > 0 && (
+              <div className="tf-card p-5 space-y-3">
+                <div>
+                  <h3 className="text-sm font-bold">Item-Count Scaling (O(M) Time, Flat O(1) Aux Space)</h3>
+                  <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    R = 1,000,000, x* ≈ 50% — check count stays flat at 21 and solver memory stays tiny.
+                  </p>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs font-mono-code">
+                    <thead className="tf-subtle">
+                      <tr className="text-left whitespace-nowrap font-sans" style={{ color: 'var(--text-muted)' }}>
+                        <th className="py-2 px-3">Parcels (M)</th>
+                        <th className="py-2 px-3">Bin Calls</th>
+                        <th className="py-2 px-3">Avg ms</th>
+                        <th className="py-2 px-3">p95 Check</th>
+                        <th className="py-2 px-3">Aux KB</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {itemSweep.map((s) => (
+                        <tr key={s.item_count} className="border-t" style={{ borderColor: 'var(--border)' }}>
+                          <td className="py-2 px-3 font-bold">{fmtNum(s.item_count)}</td>
+                          <td className="py-2 px-3 text-indigo-500">{fmtNum(s.binary.avg_calls)}</td>
+                          <td className="py-2 px-3">{fmtMs(s.binary.avg_solve_ms)}</td>
+                          <td className="py-2 px-3">{fmtMs(s.binary.avg_p95_check_ms)}</td>
+                          <td className="py-2 px-3 text-cyan-500">{s.binary.peak_mem_kb != null ? `${fmtNum(s.binary.peak_mem_kb, 2)} KB` : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="h-36">
+                  <Bar
+                    data={{
+                      labels: itemSweep.map((s) => `${fmtNum(s.item_count)} parcels`),
+                      datasets: [
+                        {
+                          label: 'Binary Avg Solve (ms)',
+                          data: itemSweep.map((s) => s.binary.avg_solve_ms),
+                          backgroundColor: '#4f46e5',
+                          borderRadius: 6,
+                        },
+                      ],
+                    }}
+                    options={{
+                      responsive: true,
+                      maintainAspectRatio: false,
+                      plugins: { legend: { display: false } },
+                      scales: {
+                        x: { ticks: { color: textColor }, grid: { color: gridColor } },
+                        y: { ticks: { color: textColor }, grid: { color: gridColor } },
+                      },
+                    }}
+                  />
+                </div>
+              </div>
+            )}
           </div>
         </>
       )}
@@ -440,12 +588,14 @@ export default function BenchmarksTab({ darkMode }) {
           {liveRes && (
             <div className="space-y-1.5 text-xs font-mono-code">
               {liveRes.cases.map((c) => (
-                <div key={c.label} className="tf-subtle rounded-lg px-3 py-2 flex justify-between items-center">
+                <div key={c.label} className="tf-subtle rounded-lg px-3 py-2 flex justify-between items-center gap-2">
                   <span className="font-sans font-semibold">{c.label} (x*={fmtNum(c.actual_x)})</span>
-                  <span>
-                    <strong className="text-indigo-500">{c.binary.avg_calls}</strong> vs{' '}
+                  <span className="text-right">
+                    <strong className="text-indigo-500">{c.binary.avg_calls}</strong> bin
+                    {c.exponential ? <> · <strong className="text-cyan-500">{c.exponential.avg_calls}</strong> exp</> : null} vs{' '}
                     <span className="text-rose-500">{fmtNum(c.linear.avg_calls)}{c.linear.capped ? '*' : ''}</span>{' '}
                     ({c.check_speedup_x}×)
+                    {c.binary.peak_mem_kb != null ? <span className="text-cyan-500"> · {fmtNum(c.binary.peak_mem_kb, 2)} KB</span> : null}
                   </span>
                 </div>
               ))}

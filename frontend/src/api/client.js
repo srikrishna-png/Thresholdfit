@@ -24,7 +24,7 @@ async function request(path, options = {}) {
 export const api = {
   health: () => request('/api/health'),
   optimize: (body) => request('/api/optimize', { method: 'POST', body: JSON.stringify(body) }),
-  whatIf: (body) => request('/api/what-if', { method: 'POST', body: JSON.stringify(body) }),
+  whatIf: (body, opts = {}) => request('/api/what-if', { method: 'POST', body: JSON.stringify(body), signal: opts.signal }),
   sensitivity: (body) => request('/api/sensitivity', { method: 'POST', body: JSON.stringify(body) }),
   runMultiScenario: (body) => request('/api/scenarios/batch', { method: 'POST', body: JSON.stringify(body) }),
 

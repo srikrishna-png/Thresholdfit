@@ -151,6 +151,7 @@ export default function RunComparisonTab({ runs, batches, selectedBatchId, onRef
                   <th className="py-2 px-3">Slack</th>
                   <th className="py-2 px-3">Checks</th>
                   <th className="py-2 px-3">Compute ms</th>
+                  <th className="py-2 px-3">Peak Space</th>
                 </tr>
               </thead>
               <tbody>
@@ -164,6 +165,7 @@ export default function RunComparisonTab({ runs, batches, selectedBatchId, onRef
                     <td className="py-2 px-3">{fmtNum(s.total_slack)}</td>
                     <td className="py-2 px-3">{s.feasible_calls}</td>
                     <td className="py-2 px-3">{fmtMs(s.compute_ms)}</td>
+                    <td className="py-2 px-3 text-cyan-500">{s.peak_mem_kb != null ? `${fmtNum(s.peak_mem_kb, 2)} KB` : '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -248,6 +250,9 @@ export default function RunComparisonTab({ runs, batches, selectedBatchId, onRef
                     <th className="py-3 px-3">Checks Δ vs Baseline</th>
                     <th className="py-3 px-3">Solve Time</th>
                     <th className="py-3 px-3">Time Δ vs Baseline</th>
+                    <th className="py-3 px-3">p95 Check</th>
+                    <th className="py-3 px-3">Solves/s</th>
+                    <th className="py-3 px-3">Peak Space</th>
                     <th className="py-3 px-3">Fill %</th>
                   </tr>
                 </thead>
@@ -286,6 +291,9 @@ export default function RunComparisonTab({ runs, batches, selectedBatchId, onRef
                         <td className="py-3 px-3">{idx === 0 ? <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>baseline</span> : renderDeltaBar(c.check_delta_pct, true)}</td>
                         <td className="py-3 px-3 font-mono-code">{fmtMs(c.total_solve_ms)}</td>
                         <td className="py-3 px-3">{idx === 0 ? <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>baseline</span> : renderDeltaBar(c.time_delta_pct, true)}</td>
+                        <td className="py-3 px-3 font-mono-code">{fmtMs(c.p95_check_ms)}</td>
+                        <td className="py-3 px-3 font-mono-code">{c.solves_per_sec != null ? fmtNum(c.solves_per_sec, 1) : '—'}</td>
+                        <td className="py-3 px-3 font-mono-code text-cyan-500">{c.peak_mem_kb != null ? `${fmtNum(c.peak_mem_kb, 2)} KB` : '—'}</td>
                         <td className="py-3 px-3 font-mono-code">{c.utilization_pct ?? '—'}%</td>
                       </tr>
                     );

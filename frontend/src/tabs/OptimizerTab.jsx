@@ -37,7 +37,7 @@ export default function OptimizerTab({
   const [hiText, setHiText] = useState('');
   const [algorithm, setAlgorithm] = useState('binary');
   const [compareLinear, setCompareLinear] = useState(settings.compareLinearDefault);
-  const [measureMem, setMeasureMem] = useState(false);
+  const [measureMem, setMeasureMem] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [sensPoints, setSensPoints] = useState([]);
@@ -156,14 +156,22 @@ export default function OptimizerTab({
           value={
             analytics?.summary?.total_runs && analytics?.summary?.avg_check_reduction_pct != null
               ? `${analytics.summary.avg_check_reduction_pct > 0 ? '+' : ''}${analytics.summary.avg_check_reduction_pct.toFixed(1)}%`
-              : '+99.998%'
+              : '—'
           }
           sub={
-            (analytics?.summary?.avg_check_reduction_pct ?? 0) < 0
-              ? '50k×1M proof: +99.998% · try Exponential'
-              : 'Binary/Exp vs. Linear scan'
+            !analytics?.summary?.total_runs
+              ? 'Run an optimization to measure'
+              : (analytics?.summary?.avg_check_reduction_pct ?? 0) < 0
+                ? 'Tight LO — try Exponential search'
+                : 'Binary/Exp vs. Linear scan'
           }
-          badge={(analytics?.summary?.avg_check_reduction_pct ?? 0) < 0 ? 'Tight LO' : 'O(log R)'}
+          badge={
+            !analytics?.summary?.total_runs
+              ? 'Live DB'
+              : (analytics?.summary?.avg_check_reduction_pct ?? 0) < 0
+                ? 'Tight LO'
+                : 'O(log R)'
+          }
           tone={(analytics?.summary?.avg_check_reduction_pct ?? 0) < 0 ? 'amber' : 'emerald'}
           icon={Zap}
         />
@@ -401,13 +409,17 @@ export default function OptimizerTab({
               </div>
 
               {/* Metrics Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
                 <div className="tf-subtle rounded-xl p-3">
                   <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>feasible() Calls</div>
                   <div className="text-lg font-extrabold font-mono-code mt-0.5">{res?.feasible_calls ?? 0}</div>
-                  {comp && (
+                  {comp ? (
                     <div className="text-[10.5px] font-semibold text-emerald-500">
                       vs {fmtNum(comp.linear_calls)}{comp.linear_is_projected ? '*' : ''} ({comp.check_speedup_x}×)
+                    </div>
+                  ) : (
+                    <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
+                      Bound ≤ {lastResult.theoretical_max_probes} probes
                     </div>
                   )}
                 </div>
@@ -422,7 +434,29 @@ export default function OptimizerTab({
                   <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>p95 Check Time</div>
                   <div className="text-lg font-extrabold font-mono-code mt-0.5">{fmtMs(res?.p95_check_ms)}</div>
                   <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-                    {fmtNum(res?.solves_per_sec, 1)} solves/s
+                    avg {fmtMs(res?.avg_check_ms)} · {fmtNum(res?.solves_per_sec, 1)} s/s
+                  </div>
+                </div>
+                <div className="tf-subtle rounded-xl p-3">
+                  <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>Peak Space (Run)</div>
+                  <div className="text-lg font-extrabold font-mono-code mt-0.5 text-cyan-500">
+                    {res?.peak_mem_kb != null ? `${fmtNum(res.peak_mem_kb, 2)} KB` : '—'}
+                  </div>
+                  <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
+                    tracemalloc (incl. trace) · O(1) algo
+                  </div>
+                </div>
+                <div className="tf-subtle rounded-xl p-3">
+                  <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>Naive ceil(sum / D)</div>
+                  <div className="text-lg font-extrabold font-mono-code mt-0.5">
+                    {bounds?.ceil_avg_per_day != null ? fmtNum(bounds.ceil_avg_per_day) : '—'}
+                  </div>
+                  <div className="text-[10.5px]" style={{ color: bounds && lastResult.optimal != null && lastResult.optimal > bounds.ceil_avg_per_day ? 'var(--warn)' : 'var(--ok)' }}>
+                    {bounds && lastResult.optimal != null
+                      ? lastResult.optimal > bounds.ceil_avg_per_day
+                        ? `Underestimates by ${fmtNum(lastResult.optimal - bounds.ceil_avg_per_day)}`
+                        : 'Matches exact x*'
+                      : 'No-split lower bound'}
                   </div>
                 </div>
                 <div className="tf-subtle rounded-xl p-3">
@@ -431,7 +465,7 @@ export default function OptimizerTab({
                     [{fmtNum(bounds?.used_lo)}, {fmtNum(bounds?.used_hi)}]
                   </div>
                   <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-                    {res?.peak_mem_kb != null ? `Peak ${res.peak_mem_kb} KB` : `Bound ≤ ${lastResult.theoretical_max_probes} probes`}
+                    min {fmtMs(res?.min_check_ms)} · max {fmtMs(res?.max_check_ms)}
                   </div>
                 </div>
               </div>

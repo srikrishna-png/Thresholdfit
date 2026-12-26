@@ -287,9 +287,16 @@ export default function AlgorithmTraceTab({ lastResult, onNavigate }) {
               <div className="text-xs font-mono-code" style={{ color: 'var(--text-secondary)' }}>
                 {proof.summary}
               </div>
-              <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-500">
-                {proof.proven ? 'PROVEN EXACT' : 'CHECK'}
-              </span>
+              <div className="flex items-center gap-2">
+                {lastResult?.result?.peak_mem_kb != null && (
+                  <span className="px-2.5 py-1 rounded-full text-xs font-mono-code font-semibold bg-cyan-500/15 text-cyan-500">
+                    Peak Space: {fmtNum(lastResult.result.peak_mem_kb, 2)} KB
+                  </span>
+                )}
+                <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-500">
+                  {proof.proven ? 'PROVEN EXACT' : 'CHECK'}
+                </span>
+              </div>
             </div>
           )}
         </div>

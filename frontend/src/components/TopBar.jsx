@@ -29,8 +29,15 @@ export default function TopBar({
     const close = (e) => {
       if (menuRef.current && !menuRef.current.contains(e.target)) setOpenMenu(null);
     };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setOpenMenu(null);
+    };
     document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', onKey);
+    };
   }, []);
 
   const currentItem = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.id === activeTab);
@@ -65,6 +72,8 @@ export default function TopBar({
         <div className="relative">
           <button
             onClick={() => setOpenMenu(openMenu === 'engine' ? null : 'engine')}
+            aria-expanded={openMenu === 'engine'}
+            aria-label="Select engine"
             className="tf-btn-ghost flex items-center gap-1.5 whitespace-nowrap px-2.5 lg:px-3"
           >
             <Truck className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
@@ -126,6 +135,8 @@ export default function TopBar({
         <div className="relative">
           <button
             onClick={() => setOpenMenu(openMenu === 'health' ? null : 'health')}
+            aria-expanded={openMenu === 'health'}
+            aria-label="MongoDB health"
             className="tf-btn-ghost flex items-center gap-1.5 whitespace-nowrap px-2.5 lg:px-3"
           >
             <span
@@ -186,6 +197,27 @@ export default function TopBar({
                   ))}
                 </div>
               )}
+              {mongoOk && health.mongodb.storage && (
+                <div className="space-y-1 text-xs border-t pt-2" style={{ borderColor: 'var(--border)' }}>
+                  <div className="flex justify-between">
+                    <span style={{ color: 'var(--text-muted)' }}>Storage (Data + Idx)</span>
+                    <span className="font-mono-code font-medium">
+                      {health.mongodb.storage.total_kb >= 1024
+                        ? `${(health.mongodb.storage.total_kb / 1024).toFixed(2)} MB`
+                        : `${health.mongodb.storage.total_kb.toFixed(1)} KB`}
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded-full overflow-hidden tf-subtle">
+                    <div
+                      className="h-full bg-indigo-500 rounded-full"
+                      style={{ width: `${Math.min(100, Math.max(1, health.mongodb.storage.quota_pct))}%` }}
+                    />
+                  </div>
+                  <div className="text-[10px] font-mono-code" style={{ color: 'var(--text-muted)' }}>
+                    {health.mongodb.storage.quota_pct}% of {health.mongodb.storage.quota_mb} MB Atlas M0 cap
+                  </div>
+                </div>
+              )}
               {!mongoOk && health?.mongodb?.error && (
                 <div className="text-[11px] text-rose-500 break-words">{health.mongodb.error}</div>
               )}
@@ -206,6 +238,8 @@ export default function TopBar({
         <div className="relative">
           <button
             onClick={() => setOpenMenu(openMenu === 'settings' ? null : 'settings')}
+            aria-expanded={openMenu === 'settings'}
+            aria-label="Workspace settings"
             title="Runtime settings"
             className="tf-btn-ghost p-2"
           >
