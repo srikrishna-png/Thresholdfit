@@ -1,25 +1,55 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Play, ShieldAlert, ShieldCheck, Shuffle, XCircle } from 'lucide-react';
-import { api, fmtNum } from '../api/client.js';
+import { api, fmtMs, fmtNum } from '../api/client.js';
 
 export default function EdgeCaseLabTab({ onLoadTrace }) {
   const [presets, setPresets] = useState([]);
   const [resultsMap, setResultsMap] = useState({});
   const [runningAll, setRunningAll] = useState(false);
   const [runningOne, setRunningOne] = useState(null);
+  const [suiteElapsedMs, setSuiteElapsedMs] = useState(null);
   const [fuzzCount, setFuzzCount] = useState(200);
   const [fuzzSeed, setFuzzSeed] = useState(42);
   const [fuzzResult, setFuzzResult] = useState(null);
+  const [fuzzElapsedMs, setFuzzElapsedMs] = useState(null);
   const [fuzzLoading, setFuzzLoading] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    api.listEdgeCases().then((d) => setPresets(d.presets || [])).catch((e) => setError(e.message));
+    let active = true;
+    api
+      .listEdgeCases()
+      .then((d) => {
+        if (!active) return;
+        setPresets(d.presets || []);
+        // Auto-run all presets on mount so live PASS evidence shows immediately
+        const t0 = performance.now();
+        setRunningAll(true);
+        return api.runEdgeCases(null).then((r) => {
+          if (!active) return;
+          const next = {};
+          (r.results || []).forEach((item) => {
+            next[item.preset.id] = item;
+          });
+          setResultsMap(next);
+          setSuiteElapsedMs(performance.now() - t0);
+        });
+      })
+      .catch((e) => {
+        if (active) setError(e.message);
+      })
+      .finally(() => {
+        if (active) setRunningAll(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   async function runAll() {
     setRunningAll(true);
     setError('');
+    const t0 = performance.now();
     try {
       const r = await api.runEdgeCases(null);
       const next = {};
@@ -27,6 +57,7 @@ export default function EdgeCaseLabTab({ onLoadTrace }) {
         next[item.preset.id] = item;
       });
       setResultsMap(next);
+      setSuiteElapsedMs(performance.now() - t0);
     } catch (e) {
       setError(`Failed to run edge cases: ${e.message}`);
     } finally {
@@ -52,9 +83,11 @@ export default function EdgeCaseLabTab({ onLoadTrace }) {
   async function runFuzz() {
     setFuzzLoading(true);
     setError('');
+    const t0 = performance.now();
     try {
       const r = await api.runFuzz({ num_cases: Number(fuzzCount), seed: Number(fuzzSeed) });
       setFuzzResult(r);
+      setFuzzElapsedMs(performance.now() - t0);
     } catch (e) {
       setError(`Fuzz test failed: ${e.message}`);
     } finally {
@@ -83,7 +116,7 @@ export default function EdgeCaseLabTab({ onLoadTrace }) {
             Every preset executes live through FastAPI validation, solver, optimality proof, and exhaustive monotonicity check (zero mocked checks).
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           {doneCount > 0 && (
             <span
               className="px-3 py-1 rounded-full text-xs font-bold"
@@ -92,7 +125,7 @@ export default function EdgeCaseLabTab({ onLoadTrace }) {
                 color: passedCount === doneCount ? 'var(--ok)' : 'var(--bad)',
               }}
             >
-              {passedCount} / {doneCount} PASSED
+              {passedCount} / {doneCount} PASSED{suiteElapsedMs != null ? ` · ${fmtMs(suiteElapsedMs)}` : ''}
             </span>
           )}
           <button onClick={runAll} disabled={runningAll} className="tf-btn-primary flex items-center gap-2">
@@ -197,34 +230,38 @@ export default function EdgeCaseLabTab({ onLoadTrace }) {
               Generates random manifests (uniform, skewed, identical, tiny), asserts <strong>Binary == Linear</strong>, checks boundary proofs, and tests full monotonicity.
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <input
-              type="number"
-              min={10}
-              max={500}
-              value={fuzzCount}
-              onChange={(e) => setFuzzCount(e.target.value)}
-              className="tf-input w-24 text-xs font-mono-code"
-              title="Number of random cases"
-            />
-            <input
-              type="number"
-              value={fuzzSeed}
-              onChange={(e) => setFuzzSeed(e.target.value)}
-              className="tf-input w-24 text-xs font-mono-code"
-              title="RNG Seed"
-            />
-            <button onClick={runFuzz} disabled={fuzzLoading} className="tf-btn-primary text-xs">
+          <div className="flex items-end gap-2 flex-wrap">
+            <label className="space-y-1 text-[11px]">
+              <span style={{ color: 'var(--text-muted)' }}>Count</span>
+              <input
+                type="number"
+                min={10}
+                max={500}
+                value={fuzzCount}
+                onChange={(e) => setFuzzCount(e.target.value)}
+                className="tf-input w-24 text-xs font-mono-code block"
+              />
+            </label>
+            <label className="space-y-1 text-[11px]">
+              <span style={{ color: 'var(--text-muted)' }}>Seed</span>
+              <input
+                type="number"
+                value={fuzzSeed}
+                onChange={(e) => setFuzzSeed(e.target.value)}
+                className="tf-input w-24 text-xs font-mono-code block"
+              />
+            </label>
+            <button onClick={runFuzz} disabled={fuzzLoading} className="tf-btn-primary text-xs py-2">
               {fuzzLoading ? 'Fuzzing…' : 'Run Fuzz Test'}
             </button>
           </div>
         </div>
 
         {fuzzResult && (
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 text-xs">
             <div className="tf-subtle rounded-xl p-3">
               <div style={{ color: 'var(--text-muted)' }}>Passed / Total</div>
-              <div className={`text-lg font-extrabold font-mono-code ${fuzzResult.all_passed ? 'text-emerald-500' : 'text-rose-500'}`}>
+              <div className={`text-lg font-extrabold font-mono-code ${fuzzResult.all_passed ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
                 {fuzzResult.passed} / {fuzzResult.num_cases}
               </div>
             </div>
@@ -234,15 +271,21 @@ export default function EdgeCaseLabTab({ onLoadTrace }) {
             </div>
             <div className="tf-subtle rounded-xl p-3">
               <div style={{ color: 'var(--text-muted)' }}>Avg Binary Calls</div>
-              <div className="text-lg font-extrabold font-mono-code text-indigo-500">{fuzzResult.avg_binary_calls}</div>
+              <div className="text-lg font-extrabold font-mono-code text-indigo-600 dark:text-indigo-400">{fuzzResult.avg_binary_calls}</div>
             </div>
             <div className="tf-subtle rounded-xl p-3">
               <div style={{ color: 'var(--text-muted)' }}>Avg Linear Calls</div>
-              <div className="text-lg font-extrabold font-mono-code text-rose-500">{fuzzResult.avg_linear_calls}</div>
+              <div className="text-lg font-extrabold font-mono-code text-rose-600 dark:text-rose-400">{fuzzResult.avg_linear_calls}</div>
             </div>
             <div className="tf-subtle rounded-xl p-3">
               <div style={{ color: 'var(--text-muted)' }}>Check Reduction</div>
-              <div className="text-lg font-extrabold font-mono-code text-emerald-500">{fuzzResult.check_reduction_pct}%</div>
+              <div className="text-lg font-extrabold font-mono-code text-emerald-600 dark:text-emerald-400">{fuzzResult.check_reduction_pct}%</div>
+            </div>
+            <div className="tf-subtle rounded-xl p-3">
+              <div style={{ color: 'var(--text-muted)' }}>Elapsed</div>
+              <div className="text-lg font-extrabold font-mono-code text-cyan-700 dark:text-cyan-400">
+                {fuzzElapsedMs != null ? fmtMs(fuzzElapsedMs) : '—'}
+              </div>
             </div>
           </div>
         )}

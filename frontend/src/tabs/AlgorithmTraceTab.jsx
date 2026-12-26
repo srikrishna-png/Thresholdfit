@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Download,
   Pause,
   Play,
   RotateCcw,
@@ -11,12 +12,12 @@ import {
   Trophy,
   XCircle,
 } from 'lucide-react';
-import { fmtMs, fmtNum } from '../api/client.js';
+import { csvSafe, downloadTextFile, fmtMs, fmtNum } from '../api/client.js';
 import RangeBar from '../components/RangeBar.jsx';
 
 const SPEEDS = [0.5, 1, 2, 5];
 
-export default function AlgorithmTraceTab({ lastResult, onNavigate }) {
+export default function AlgorithmTraceTab({ lastResult, onNavigate, onQuickLoadSample }) {
   const trace = lastResult?.result?.trace || [];
   const linearTrace = lastResult?.linear_result?.trace || [];
   const comp = lastResult?.comparison;
@@ -77,17 +78,37 @@ export default function AlgorithmTraceTab({ lastResult, onNavigate }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [trace.length, stepIdx]);
 
+  function exportTraceCsv() {
+    if (!trace.length) return;
+    const header = 'step,lo,hi,mid,feasible,action,remaining_range,check_ms,detail\n';
+    const rows = trace
+      .map((r) =>
+        [r.step, r.lo, r.hi, r.mid, r.feasible, r.action, r.remaining_range, r.check_ms, r.detail]
+          .map(csvSafe)
+          .join(','),
+      )
+      .join('\n');
+    downloadTextFile('thresholdfit_trace.csv', header + rows, 'text/csv');
+  }
+
   if (!lastResult || trace.length === 0) {
     return (
       <div className="tf-card p-10 text-center space-y-3">
         <Activity className="w-10 h-10 mx-auto text-indigo-500 opacity-80" />
         <div className="font-bold text-base">No Trace Loaded</div>
         <p className="text-xs max-w-md mx-auto" style={{ color: 'var(--text-muted)' }}>
-          Run an optimization in the Optimizer tab (or click <strong>Replay in Trace</strong> on any saved run in History) to launch the Time-Travel Debugger, Race Arena, and Monotonicity Visual Inspector.
+          Run an optimization in the Optimizer tab — or load Spec Sample 1 in one click — to launch the Time-Travel Debugger, Race Arena, and Monotonicity Visual Inspector.
         </p>
-        <button onClick={() => onNavigate('optimizer')} className="tf-btn-primary">
-          Go to Optimizer
-        </button>
+        <div className="flex items-center justify-center gap-2 flex-wrap">
+          {onQuickLoadSample && (
+            <button onClick={onQuickLoadSample} className="tf-btn-primary inline-flex items-center gap-1.5">
+              <Play className="w-3.5 h-3.5" /> Load Spec Sample 1
+            </button>
+          )}
+          <button onClick={() => onNavigate('optimizer')} className="tf-btn-ghost">
+            Go to Optimizer
+          </button>
+        </div>
       </div>
     );
   }
@@ -182,6 +203,31 @@ export default function AlgorithmTraceTab({ lastResult, onNavigate }) {
           </div>
           <span className="text-xs font-mono-code px-2" style={{ color: 'var(--text-muted)' }}>
             Step {stepIdx + 1} / {trace.length}
+          </span>
+          <button
+            type="button"
+            onClick={exportTraceCsv}
+            className="tf-btn-ghost py-1.5 px-2.5 text-xs flex items-center gap-1"
+            title="Export Trace CSV"
+          >
+            <Download className="w-3.5 h-3.5" /> CSV
+          </button>
+        </div>
+        <div className="w-full flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-[11px]" style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
+          <span>
+            Shortcuts: <kbd className="px-1.5 py-0.5 rounded tf-subtle font-mono-code">Space</kbd> Play/Pause ·{' '}
+            <kbd className="px-1.5 py-0.5 rounded tf-subtle font-mono-code">←</kbd>/<kbd className="px-1.5 py-0.5 rounded tf-subtle font-mono-code">→</kbd> Step ·{' '}
+            <kbd className="px-1.5 py-0.5 rounded tf-subtle font-mono-code">R</kbd> Reset
+          </span>
+          <span className="flex items-center gap-3 font-mono-code">
+            <span>
+              Check ms: min {fmtMs(lastResult?.result?.min_check_ms)} · avg {fmtMs(lastResult?.result?.avg_check_ms)} · max {fmtMs(lastResult?.result?.max_check_ms)}
+            </span>
+            {lastResult?.result?.peak_mem_kb != null && (
+              <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-700 dark:text-cyan-400 font-semibold">
+                Peak Space: {fmtNum(lastResult.result.peak_mem_kb, 2)} KB
+              </span>
+            )}
           </span>
         </div>
       </div>
@@ -376,7 +422,7 @@ export default function AlgorithmTraceTab({ lastResult, onNavigate }) {
                 vs. Linear Scan
               </h2>
               <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                Hit <strong>Play</strong> above to watch synchronized probe progress on range [{fmtNum(globalLo)}, {fmtNum(globalHi)}].
+                Hit <strong>Play</strong> above to watch <strong>normalized progress</strong> on range [{fmtNum(globalLo)}, {fmtNum(globalHi)}] while probe counts reflect real totals.
               </p>
             </div>
             {comp && (

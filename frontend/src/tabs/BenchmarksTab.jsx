@@ -17,6 +17,7 @@ export default function BenchmarksTab({ darkMode }) {
   const [playRange, setPlayRange] = useState(1_000_000);
   const [playItems, setPlayItems] = useState(50_000);
   const [showPngs, setShowPngs] = useState(false);
+  const [imgStatus, setImgStatus] = useState({});
 
   useEffect(() => {
     api
@@ -332,73 +333,96 @@ export default function BenchmarksTab({ darkMode }) {
             </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-              {(bench.available_charts || []).map((name) => (
-                <div key={name} className="tf-card p-3 space-y-2">
-                  <div className="flex items-center justify-between text-xs font-semibold">
-                    <span className="font-mono-code truncate">{name}</span>
-                    <a href={api.chartUrl(name)} download className="text-indigo-500 hover:underline">
-                      Download
-                    </a>
+              {(bench.available_charts || []).map((name) => {
+                const st = imgStatus[name];
+                return (
+                  <div key={name} className="tf-card p-3 space-y-2">
+                    <div className="flex items-center justify-between text-xs font-semibold">
+                      <span className="font-mono-code truncate">{name}</span>
+                      <a href={api.chartUrl(name)} download className="text-indigo-500 hover:underline shrink-0">
+                        Download
+                      </a>
+                    </div>
+                    {st === 'error' ? (
+                      <div className="h-44 rounded-lg tf-subtle flex items-center justify-center text-xs text-rose-500">
+                        Chart unavailable
+                      </div>
+                    ) : (
+                      <div className="relative">
+                        {st !== 'loaded' && (
+                          <div className="h-44 rounded-lg tf-subtle flex items-center justify-center text-xs" style={{ color: 'var(--text-muted)' }}>
+                            Loading chart…
+                          </div>
+                        )}
+                        <img
+                          src={api.chartUrl(name)}
+                          alt={name}
+                          onLoad={() => setImgStatus((m) => ({ ...m, [name]: 'loaded' }))}
+                          onError={() => setImgStatus((m) => ({ ...m, [name]: 'error' }))}
+                          className={`w-full rounded-lg border ${st === 'loaded' ? '' : 'hidden'}`}
+                          style={{ borderColor: 'var(--border)' }}
+                        />
+                      </div>
+                    )}
                   </div>
-                  <img src={api.chartUrl(name)} alt={name} className="w-full rounded-lg border border-slate-200" />
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
           {/* Required Exact Metrics Table */}
           <div className="tf-card overflow-hidden">
-            <div className="px-5 py-3 border-b flex flex-wrap items-center justify-between gap-2" style={{ borderColor: 'var(--border)' }}>
+            <div className="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2" style={{ borderColor: 'var(--border)' }}>
               <span className="font-bold text-sm">
                 Required Benchmark Table (M = {fmtNum(bench.item_count)}, R = {fmtNum(bench.range_hi)}, 5-run avg)
               </span>
               {maxBinMemKb > 0 && (
-                <span className="text-xs font-mono-code text-cyan-500">
+                <span className="text-xs font-mono-code text-cyan-700 dark:text-cyan-400">
                   Max Aux Solver Space (no trace): {fmtNum(maxBinMemKb, 2)} KB (O(1))
                 </span>
               )}
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-xs">
+              <table className="w-full text-[11px]">
                 <thead className="tf-subtle">
                   <tr className="text-left whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
-                    <th className="py-2.5 px-4">Case</th>
-                    <th className="py-2.5 px-3">True x*</th>
-                    <th className="py-2.5 px-3">D</th>
-                    <th className="py-2.5 px-3">Bin / Max</th>
-                    <th className="py-2.5 px-3">Exp Calls</th>
-                    <th className="py-2.5 px-3">Bin Avg (Med)</th>
-                    <th className="py-2.5 px-3">Min–Max ms</th>
-                    <th className="py-2.5 px-3">p95 ms</th>
-                    <th className="py-2.5 px-3">Solves/s</th>
-                    <th className="py-2.5 px-3">Aux KB</th>
-                    <th className="py-2.5 px-3">Linear Calls</th>
-                    <th className="py-2.5 px-3">Linear ms</th>
-                    <th className="py-2.5 px-4">Speedup (C / T)</th>
+                    <th className="py-2 px-2">Case</th>
+                    <th className="py-2 px-1.5">x*</th>
+                    <th className="py-2 px-1.5">D</th>
+                    <th className="py-2 px-1.5">Bin/Max</th>
+                    <th className="py-2 px-1.5">Exp</th>
+                    <th className="py-2 px-1.5">Avg (Med)</th>
+                    <th className="py-2 px-1.5">Min–Max</th>
+                    <th className="py-2 px-1.5">p95</th>
+                    <th className="py-2 px-1.5">s/s</th>
+                    <th className="py-2 px-1.5">KB</th>
+                    <th className="py-2 px-1.5">Lin</th>
+                    <th className="py-2 px-1.5">Lin ms</th>
+                    <th className="py-2 px-2">Gain (C/T)</th>
                   </tr>
                 </thead>
                 <tbody>
                   {cases.map((c) => (
                     <tr key={c.label} className="border-t font-mono-code whitespace-nowrap" style={{ borderColor: 'var(--border)' }}>
-                      <td className="py-2.5 px-4 font-sans font-bold">{c.label}</td>
-                      <td className="py-2.5 px-3">{fmtNum(c.actual_x)} ({(c.actual_pct * 100).toFixed(2)}%)</td>
-                      <td className="py-2.5 px-3">{fmtNum(c.days)}</td>
-                      <td className="py-2.5 px-3 text-indigo-500 font-bold">{fmtNum(c.binary.avg_calls)} / {c.theoretical_max_binary_probes ?? '—'}</td>
-                      <td className="py-2.5 px-3 text-cyan-500 font-semibold">{c.exponential ? fmtNum(c.exponential.avg_calls) : '—'}</td>
-                      <td className="py-2.5 px-3">{fmtMs(c.binary.avg_solve_ms)} ({fmtMs(c.binary.median_solve_ms)})</td>
-                      <td className="py-2.5 px-3">{fmtMs(c.binary.min_solve_ms)}–{fmtMs(c.binary.max_solve_ms)}</td>
-                      <td className="py-2.5 px-3">{fmtMs(c.binary.avg_p95_check_ms)}</td>
-                      <td className="py-2.5 px-3">{fmtNum(c.binary.solves_per_sec, 2)}</td>
-                      <td className="py-2.5 px-3 text-cyan-500">{c.binary.peak_mem_kb != null ? fmtNum(c.binary.peak_mem_kb, 2) : '—'}</td>
-                      <td className="py-2.5 px-3 text-rose-500">
+                      <td className="py-2 px-2 font-sans font-bold">{c.label}</td>
+                      <td className="py-2 px-1.5">{fmtNum(c.actual_x)} ({(c.actual_pct * 100).toFixed(1)}%)</td>
+                      <td className="py-2 px-1.5">{fmtNum(c.days)}</td>
+                      <td className="py-2 px-1.5 text-indigo-600 dark:text-indigo-400 font-bold">{fmtNum(c.binary.avg_calls)}/{c.theoretical_max_binary_probes ?? '—'}</td>
+                      <td className="py-2 px-1.5 text-cyan-700 dark:text-cyan-400 font-semibold">{c.exponential ? fmtNum(c.exponential.avg_calls) : '—'}</td>
+                      <td className="py-2 px-1.5">{fmtMs(c.binary.avg_solve_ms)} ({fmtMs(c.binary.median_solve_ms)})</td>
+                      <td className="py-2 px-1.5">{fmtMs(c.binary.min_solve_ms)}–{fmtMs(c.binary.max_solve_ms)}</td>
+                      <td className="py-2 px-1.5">{fmtMs(c.binary.avg_p95_check_ms)}</td>
+                      <td className="py-2 px-1.5">{fmtNum(c.binary.solves_per_sec, 1)}</td>
+                      <td className="py-2 px-1.5 text-cyan-700 dark:text-cyan-400">{c.binary.peak_mem_kb != null ? fmtNum(c.binary.peak_mem_kb, 1) : '—'}</td>
+                      <td className="py-2 px-1.5 text-rose-600 dark:text-rose-400">
                         {fmtNum(c.linear.avg_calls)}
                         {c.linear.capped ? '*' : ''}
                       </td>
-                      <td className="py-2.5 px-3">
+                      <td className="py-2 px-1.5">
                         {fmtMs(c.linear.avg_solve_ms)}
                         {c.linear.capped ? '*' : ''}
                       </td>
-                      <td className="py-2.5 px-4 font-bold text-emerald-500">{fmtNum(c.check_speedup_x, 0)}× / {c.time_speedup_x != null ? `${fmtNum(c.time_speedup_x, 0)}×` : '—'}</td>
+                      <td className="py-2 px-2 font-bold text-emerald-700 dark:text-emerald-400">{fmtNum(c.check_speedup_x, 0)}×/{c.time_speedup_x != null ? `${fmtNum(c.time_speedup_x, 0)}×` : '—'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -557,6 +581,9 @@ export default function BenchmarksTab({ darkMode }) {
               <div className="text-xl font-extrabold font-mono-code text-rose-500">{fmtNum(predLinearMid)} calls</div>
               <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>~{fmtNum(predOpsLinear)} inner ops</div>
             </div>
+          </div>
+          <div className="tf-subtle rounded-xl px-3 py-2 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+            <strong>Auxiliary Memory Contrast:</strong> Manifest Capacity uses <strong>O(1)</strong> aux space (two counters). By contrast, Worker Pool (<strong>QueueFit</strong>) maintains a min-heap scaling as <strong>O(K)</strong>.
           </div>
         </div>
 

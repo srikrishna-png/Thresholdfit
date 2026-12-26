@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Filter, SlidersHorizontal, Truck, AlertTriangle } from 'lucide-react';
+import { CheckCircle2, Download, Filter, Play, SlidersHorizontal, Truck, AlertTriangle } from 'lucide-react';
 import { Line } from 'react-chartjs-2';
-import { api, fmtNum } from '../api/client.js';
+import { api, csvSafe, downloadTextFile, fmtNum } from '../api/client.js';
 import DonutRing from '../components/DonutRing.jsx';
 import TruckBaySvg from '../components/TruckBaySvg.jsx';
 
@@ -81,7 +81,7 @@ function computeLocalDayPlan(parcels, maxDays, capacity) {
   };
 }
 
-export default function CargoPlannerTab({ lastResult, darkMode, onNavigate }) {
+export default function CargoPlannerTab({ lastResult, darkMode, onNavigate, onQuickLoadSample }) {
   const optimalCap = lastResult?.optimal ?? 60;
   const boundsLo = lastResult?.bounds?.used_lo ?? 1;
   const boundsHi = lastResult?.bounds?.used_hi ?? Math.max(150, optimalCap * 2);
@@ -204,17 +204,47 @@ export default function CargoPlannerTab({ lastResult, darkMode, onNavigate }) {
     });
   }, [plan, selectedDay, zoneFilter, search]);
 
+  function exportDayPlanCsv() {
+    if (!plan?.days?.length) return;
+    const header = 'day,load,capacity,slack,utilization_pct,parcel_count,parcel_ids,is_over_capacity,is_heaviest\n';
+    const rows = plan.days
+      .map((d) =>
+        [
+          d.day,
+          d.load,
+          plan.capacity,
+          d.slack,
+          d.utilization_pct,
+          d.parcel_count,
+          (d.parcels || []).map((p) => `${p.parcel_id}(${p.weight})`).join('; '),
+          d.is_over_capacity,
+          d.is_heaviest,
+        ]
+          .map(csvSafe)
+          .join(','),
+      )
+      .join('\n');
+    downloadTextFile('thresholdfit_day_plan.csv', header + rows, 'text/csv');
+  }
+
   if (!lastResult || !plan) {
     return (
       <div className="tf-card p-10 text-center space-y-3">
         <Truck className="w-10 h-10 mx-auto text-indigo-500 opacity-80" />
         <div className="font-bold text-base">No Manifest Loaded Yet</div>
         <p className="text-xs max-w-md mx-auto" style={{ color: 'var(--text-muted)' }}>
-          Run an optimization in the Optimizer tab first to unlock interactive vector truck bays, the live What-If capacity slider, and the D sensitivity curve.
+          Run an optimization in the Optimizer tab first — or load Spec Sample 1 in one click — to unlock interactive truck bays, the What-If slider, and sensitivity curve.
         </p>
-        <button onClick={() => onNavigate('optimizer')} className="tf-btn-primary">
-          Go to Optimizer
-        </button>
+        <div className="flex items-center justify-center gap-2 flex-wrap">
+          {onQuickLoadSample && (
+            <button onClick={onQuickLoadSample} className="tf-btn-primary inline-flex items-center gap-1.5">
+              <Play className="w-3.5 h-3.5" /> Load Spec Sample 1
+            </button>
+          )}
+          <button onClick={() => onNavigate('optimizer')} className="tf-btn-ghost">
+            Go to Optimizer
+          </button>
+        </div>
       </div>
     );
   }
@@ -304,10 +334,10 @@ export default function CargoPlannerTab({ lastResult, darkMode, onNavigate }) {
           </div>
           <input
             type="text"
-            placeholder="Search parcel ID or weight…"
+            placeholder="Search ID or weight…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="tf-input text-xs py-1.5 w-52"
+            className="tf-input text-xs py-1.5 w-48"
           />
           <select value={zoneFilter} onChange={(e) => setZoneFilter(e.target.value)} className="tf-input text-xs py-1.5">
             {zones.map((z) => (
@@ -329,8 +359,13 @@ export default function CargoPlannerTab({ lastResult, darkMode, onNavigate }) {
             ))}
           </select>
         </div>
-        <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-          Showing {visibleDays.length} of {plan.days?.length || 0} truck bay(s)
+        <div className="flex items-center gap-2">
+          <button onClick={exportDayPlanCsv} className="tf-btn-ghost py-1.5 px-2.5 text-xs flex items-center gap-1.5">
+            <Download className="w-3.5 h-3.5" /> Download Day Plan CSV
+          </button>
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            Showing {visibleDays.length} of {plan.days?.length || 0} truck bay(s)
+          </span>
         </div>
       </div>
 

@@ -2,23 +2,53 @@ import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  CopyPlus,
   Database,
+  Download,
   Eye,
+  Pencil,
   Plus,
+  Search,
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
-import { api, fmtNum } from '../api/client.js';
+import { api, downloadTextFile, fmtNum } from '../api/client.js';
 
-export default function DatasetStudioTab({ batches, onRefreshBatches, onUseBatch }) {
+const SAMPLE_MANIFEST_CSV = `parcel_id,weight,zone,priority
+PRC-00001,10,North,Standard
+PRC-00002,20,East,Express
+PRC-00003,30,South,Standard
+PRC-00004,40,West,Same Day
+PRC-00005,50,North,Standard
+`;
+
+export default function DatasetStudioTab({ batches, storageMode, onRefreshBatches, onBackupCustomBatch, onUseBatch }) {
   const [subTab, setSubTab] = useState('batches'); // 'batches' | 'generate' | 'upload'
+  const [batchSearch, setBatchSearch] = useState('');
   const [previewBatch, setPreviewBatch] = useState(null);
   const [previewParcels, setPreviewParcels] = useState([]);
   const [anomalyReport, setAnomalyReport] = useState(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+
+  // Inline Edit / Clone state
+  const [editor, setEditor] = useState(null); // { mode: 'edit' | 'clone', batch_id, name, default_days, description, weightsText }
+
+  const isMemoryStore = storageMode === 'memory';
+  const filteredBatches = batchSearch.trim()
+    ? batches.filter((b) => {
+        const q = batchSearch.trim().toLowerCase();
+        return (
+          b.name?.toLowerCase().includes(q) ||
+          b.batch_id?.toLowerCase().includes(q) ||
+          b.source?.toLowerCase().includes(q) ||
+          b.distribution?.toLowerCase().includes(q)
+        );
+      })
+    : batches;
 
   // Generator state
   const [genName, setGenName] = useState('');
@@ -50,6 +80,84 @@ export default function DatasetStudioTab({ batches, onRefreshBatches, onUseBatch
       setAnomalyReport(anom.anomalies);
     } catch (e) {
       setErr(e.message);
+    }
+  }
+
+  async function openEditor(batch, mode) {
+    setErr('');
+    setMsg('');
+    if (batch.parcel_count > 500) {
+      setErr('Inline Edit/Clone supports batches up to 500 parcels (download or regenerate larger ones).');
+      return;
+    }
+    try {
+      const detail = await api.getBatch(batch.batch_id, 0, 500);
+      const ws = (detail.parcels || []).map((p) => p.weight).join(', ');
+      setEditor({
+        mode,
+        batch_id: batch.batch_id,
+        name: mode === 'clone' ? `${batch.name} (Copy)` : batch.name,
+        default_days: batch.default_days || 3,
+        description: batch.description || '',
+        distribution: batch.distribution || 'manual',
+        weightsText: ws,
+      });
+    } catch (e) {
+      setErr(e.message);
+    }
+  }
+
+  async function handleSaveEditor(e) {
+    e.preventDefault();
+    if (!editor) return;
+    setErr('');
+    setMsg('');
+    const name = editor.name.trim();
+    if (!name) {
+      setErr('Batch name is required.');
+      return;
+    }
+    const tokens = editor.weightsText.split(/[\s,]+/).filter(Boolean);
+    if (!tokens.length) {
+      setErr('Enter at least one parcel weight.');
+      return;
+    }
+    const weights = [];
+    for (let i = 0; i < tokens.length; i += 1) {
+      const n = Number(tokens[i]);
+      if (!/^\d+$/.test(tokens[i]) || !Number.isSafeInteger(n)) {
+        setErr(`Invalid weight "${tokens[i]}" at position ${i + 1}. Use non-negative integers.`);
+        return;
+      }
+      weights.push(n);
+    }
+    const dNum = Math.max(1, Math.floor(Number(editor.default_days) || 1));
+    setBusy(true);
+    try {
+      const payload = {
+        name,
+        weights,
+        default_days: dNum,
+        distribution: editor.distribution || 'manual',
+        description: editor.description || '',
+      };
+      const r =
+        editor.mode === 'edit'
+          ? await api.updateBatch(editor.batch_id, payload)
+          : await api.createBatch(payload);
+      onBackupCustomBatch?.(payload);
+      setMsg(
+        editor.mode === 'edit'
+          ? `Updated "${r.batch.name}" (v${r.batch.version}).`
+          : `Cloned into "${r.batch.name}" (${fmtNum(r.batch.parcel_count)} parcels).`,
+      );
+      setAnomalyReport(r.anomalies);
+      setEditor(null);
+      await onRefreshBatches();
+    } catch (e2) {
+      setErr(e2.message);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -200,62 +308,167 @@ export default function DatasetStudioTab({ batches, onRefreshBatches, onUseBatch
 
       {/* Saved Batches Table */}
       {subTab === 'batches' && (
-        <div className="tf-card overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead className="tf-subtle">
-                <tr className="text-left whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
-                  <th className="py-3 px-4">Name</th>
-                  <th className="py-3 px-2.5">Source / Dist</th>
-                  <th className="py-3 px-2.5">Parcels</th>
-                  <th className="py-3 px-2.5">Min / Max</th>
-                  <th className="py-3 px-2.5">Total Sum</th>
-                  <th className="py-3 px-2.5">D</th>
-                  <th className="py-3 px-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {batches.map((b) => (
-                  <tr key={b.batch_id} className="border-t" style={{ borderColor: 'var(--border)' }}>
-                    <td className="py-2.5 px-4">
-                      <div className="font-semibold">{b.name}</div>
-                      <div className="text-[10.5px] font-mono-code" style={{ color: 'var(--text-muted)' }}>
-                        {b.batch_id}
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <span className="px-2 py-0.5 rounded-full tf-subtle text-[10.5px]">
-                        {b.source} · {b.distribution}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-2.5 font-mono-code font-bold">{fmtNum(b.parcel_count)}</td>
-                    <td className="py-2.5 px-2.5 font-mono-code whitespace-nowrap">
-                      {fmtNum(b.min_weight)} / {fmtNum(b.max_weight)}
-                    </td>
-                    <td className="py-2.5 px-2.5 font-mono-code">{fmtNum(b.total_weight)}</td>
-                    <td className="py-2.5 px-2.5 font-mono-code">{b.default_days}</td>
-                    <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1">
-                      <button onClick={() => onUseBatch(b.batch_id)} className="tf-btn-primary text-[11px] py-1 px-2">
-                        Optimize
-                      </button>
-                      <button onClick={() => inspectBatch(b.batch_id)} className="tf-btn-ghost text-[11px] py-1 px-2" title="Preview & Anomaly Scan">
-                        <Eye className="w-3.5 h-3.5" />
-                      </button>
-                      <button onClick={() => handleDelete(b.batch_id)} className="tf-btn-ghost text-[11px] py-1 px-2 text-rose-500" title="Delete">
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </td>
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 opacity-50" />
+              <input
+                type="text"
+                value={batchSearch}
+                onChange={(e) => setBatchSearch(e.target.value)}
+                placeholder="Search batches…"
+                className="tf-input pl-8 py-1.5 text-xs w-64"
+              />
+            </div>
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Showing {filteredBatches.length} of {batches.length} batch(es)
+            </span>
+          </div>
+
+          {editor && (
+            <form onSubmit={handleSaveEditor} className="tf-card p-4 space-y-3 border border-indigo-500/40">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold flex items-center gap-1.5">
+                  {editor.mode === 'edit' ? <Pencil className="w-3.5 h-3.5 text-indigo-500" /> : <CopyPlus className="w-3.5 h-3.5 text-cyan-500" />}
+                  {editor.mode === 'edit' ? `Edit Batch (${editor.batch_id})` : 'Clone Batch as New Preset'}
+                </h3>
+                <button type="button" onClick={() => setEditor(null)} aria-label="Close editor" className="tf-btn-ghost p-1">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+                <label className="space-y-1 sm:col-span-2">
+                  <span>Name</span>
+                  <input
+                    value={editor.name}
+                    onChange={(e) => setEditor({ ...editor, name: e.target.value })}
+                    className="tf-input w-full text-xs"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span>Default Days (D)</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={editor.default_days}
+                    onChange={(e) => setEditor({ ...editor, default_days: e.target.value })}
+                    className="tf-input w-full text-xs font-mono-code"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span>Description</span>
+                  <input
+                    value={editor.description}
+                    onChange={(e) => setEditor({ ...editor, description: e.target.value })}
+                    className="tf-input w-full text-xs"
+                  />
+                </label>
+              </div>
+              <label className="block space-y-1 text-xs">
+                <span>Ordered Parcel Weights</span>
+                <textarea
+                  rows={2}
+                  value={editor.weightsText}
+                  onChange={(e) => setEditor({ ...editor, weightsText: e.target.value })}
+                  className="tf-input w-full font-mono-code text-xs"
+                />
+              </label>
+              <div className="flex items-center gap-2">
+                <button type="submit" disabled={busy} className="tf-btn-primary text-xs py-1.5 px-3">
+                  {busy ? 'Saving…' : editor.mode === 'edit' ? 'Save Changes' : 'Create Clone'}
+                </button>
+                <button type="button" onClick={() => setEditor(null)} className="tf-btn-ghost text-xs py-1.5 px-3">
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className="tf-card overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="tf-subtle">
+                  <tr className="text-left whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
+                    <th className="py-3 px-4">Name</th>
+                    <th className="py-3 px-2.5">Source / Dist</th>
+                    <th className="py-3 px-2.5">Parcels</th>
+                    <th className="py-3 px-2.5">Min / Max</th>
+                    <th className="py-3 px-2.5">Total Sum</th>
+                    <th className="py-3 px-2.5">D</th>
+                    <th className="py-3 px-3 text-right">Actions</th>
                   </tr>
-                ))}
-                {batches.length === 0 && (
-                  <tr>
-                    <td colSpan={7} className="py-8 text-center" style={{ color: 'var(--text-muted)' }}>
-                      No batches in MongoDB yet. Click <strong>Seed Demo Batches</strong> above!
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {filteredBatches.map((b) => (
+                    <tr key={b.batch_id} className="border-t" style={{ borderColor: 'var(--border)' }}>
+                      <td className="py-2.5 px-4">
+                        <div className="font-semibold">{b.name}</div>
+                        <div className="text-[10.5px] font-mono-code" style={{ color: 'var(--text-muted)' }}>
+                          {b.batch_id}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <span className="px-2 py-0.5 rounded-full tf-subtle text-[10.5px] whitespace-nowrap">
+                          {b.source} · {b.distribution}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-2.5 font-mono-code font-bold">{fmtNum(b.parcel_count)}</td>
+                      <td className="py-2.5 px-2.5 font-mono-code whitespace-nowrap">
+                        {fmtNum(b.min_weight)} / {fmtNum(b.max_weight)}
+                      </td>
+                      <td className="py-2.5 px-2.5 font-mono-code">{fmtNum(b.total_weight)}</td>
+                      <td className="py-2.5 px-2.5 font-mono-code">{b.default_days}</td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1">
+                        <button onClick={() => onUseBatch(b.batch_id)} className="tf-btn-primary text-[11px] py-1 px-2">
+                          Optimize
+                        </button>
+                        <button
+                          onClick={() => inspectBatch(b.batch_id)}
+                          className="tf-btn-ghost text-[11px] py-1 px-2"
+                          title="Preview & Anomaly Scan"
+                          aria-label={`Preview ${b.name}`}
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => openEditor(b, 'edit')}
+                          className="tf-btn-ghost text-[11px] py-1 px-2"
+                          title="Edit Batch"
+                          aria-label={`Edit ${b.name}`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => openEditor(b, 'clone')}
+                          className="tf-btn-ghost text-[11px] py-1 px-2"
+                          title="Clone Batch"
+                          aria-label={`Clone ${b.name}`}
+                        >
+                          <CopyPlus className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleDelete(b.batch_id)}
+                          className="tf-btn-ghost text-[11px] py-1 px-2 text-rose-500"
+                          title="Delete"
+                          aria-label={`Delete ${b.name}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredBatches.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="py-8 text-center" style={{ color: 'var(--text-muted)' }}>
+                        {batches.length === 0
+                          ? `No batches in ${isMemoryStore ? 'built-in store' : 'MongoDB'} yet. Click Seed Demo Batches above!`
+                          : 'No batches match your search.'}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -339,7 +552,7 @@ export default function DatasetStudioTab({ batches, onRefreshBatches, onUseBatch
             )}
           </div>
           <button type="submit" disabled={busy} className="tf-btn-primary">
-            {busy ? 'Generating & Saving…' : 'Generate & Save to MongoDB'}
+            {busy ? 'Generating & Saving…' : isMemoryStore ? 'Generate & Save (Built-in Store)' : 'Generate & Save to MongoDB'}
           </button>
         </form>
       )}
@@ -347,14 +560,23 @@ export default function DatasetStudioTab({ batches, onRefreshBatches, onUseBatch
       {/* Upload */}
       {subTab === 'upload' && (
         <form onSubmit={handleUpload} className="tf-card p-5 space-y-4">
-          <div>
-            <h3 className="text-sm font-bold flex items-center gap-2">
-              <Upload className="w-4 h-4 text-cyan-500" />
-              Upload CSV or JSON Manifest
-            </h3>
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              CSV accepts <span className="font-mono-code">weight</span> or <span className="font-mono-code">weight_kg</span> (optional <span className="font-mono-code">parcel_id, zone, priority</span>). Automatically validated via IQR/MAD Anomaly Detector. Deployed Vercel serverless uploads cap at <strong>4.5 MB</strong>.
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold flex items-center gap-2">
+                <Upload className="w-4 h-4 text-cyan-500" />
+                Upload CSV or JSON Manifest
+              </h3>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                CSV accepts <span className="font-mono-code">weight</span> or <span className="font-mono-code">weight_kg</span> (optional <span className="font-mono-code">parcel_id, zone, priority</span>). Automatically validated via IQR/MAD Anomaly Detector. Deployed Vercel serverless uploads cap at <strong>4.5 MB</strong>.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => downloadTextFile('sample_manifest.csv', SAMPLE_MANIFEST_CSV, 'text/csv')}
+              className="tf-btn-ghost text-xs flex items-center gap-1.5 shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" /> Sample CSV Template
+            </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
             <label className="space-y-1 sm:col-span-2">
@@ -375,7 +597,7 @@ export default function DatasetStudioTab({ batches, onRefreshBatches, onUseBatch
             </label>
           </div>
           <button type="submit" disabled={busy} className="tf-btn-primary">
-            {busy ? 'Validating & Uploading…' : 'Validate & Save to MongoDB'}
+            {busy ? 'Validating & Uploading…' : isMemoryStore ? 'Validate & Save (Built-in Store)' : 'Validate & Save to MongoDB'}
           </button>
         </form>
       )}

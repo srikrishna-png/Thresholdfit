@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { GitCompareArrows, Layers, Play, Trophy } from 'lucide-react';
-import { api, fmtMs, fmtNum } from '../api/client.js';
+import { Download, GitCompareArrows, Layers, Play, Trophy } from 'lucide-react';
+import { api, csvSafe, downloadTextFile, fmtMs, fmtNum } from '../api/client.js';
 
 export default function RunComparisonTab({ runs, batches, selectedBatchId, onRefreshRuns }) {
   const [selectedIds, setSelectedIds] = useState([]);
@@ -9,7 +9,9 @@ export default function RunComparisonTab({ runs, batches, selectedBatchId, onRef
   const [loading, setLoading] = useState(false);
 
   // Multi-Scenario Planner state
+  const [scMode, setScMode] = useState(batches.length ? 'batch' : 'inline');
   const [scBatchId, setScBatchId] = useState(selectedBatchId || '');
+  const [scInlineText, setScInlineText] = useState('10, 20, 30, 40, 50');
   const [scDaysInput, setScDaysInput] = useState('2, 3, 5, 7, 10');
   const [scResult, setScResult] = useState(null);
   const [scLoading, setScLoading] = useState(false);
@@ -39,8 +41,7 @@ export default function RunComparisonTab({ runs, batches, selectedBatchId, onRef
 
   async function handleMultiScenario(e) {
     e.preventDefault();
-    const bid = scBatchId || batches[0]?.batch_id;
-    if (!bid) return;
+    const bid = scBatchId || batches[0]?.batch_id || '';
     const daysList = scDaysInput
       .split(/[\s,]+/)
       .filter(Boolean)
@@ -50,14 +51,33 @@ export default function RunComparisonTab({ runs, batches, selectedBatchId, onRef
       setError('Enter valid positive integer day counts (e.g. 2, 3, 5, 7).');
       return;
     }
+    const payload = { days_list: daysList, persist: true };
+    if (scMode === 'inline') {
+      const tokens = scInlineText.split(/[\s,]+/).filter(Boolean);
+      const ws = [];
+      for (let i = 0; i < tokens.length; i += 1) {
+        if (!/^\d+$/.test(tokens[i])) {
+          setError(`Invalid inline weight "${tokens[i]}" at position ${i + 1}.`);
+          return;
+        }
+        ws.push(Number(tokens[i]));
+      }
+      if (!ws.length) {
+        setError('Enter at least one inline parcel weight.');
+        return;
+      }
+      payload.weights = ws;
+    } else {
+      if (!bid) {
+        setError('Select a saved batch or switch to Inline mode.');
+        return;
+      }
+      payload.batch_id = bid;
+    }
     setError('');
     setScLoading(true);
     try {
-      const r = await api.runMultiScenario({
-        batch_id: bid,
-        days_list: daysList,
-        persist: true,
-      });
+      const r = await api.runMultiScenario(payload);
       setScResult(r);
       await onRefreshRuns();
     } catch (e2) {
@@ -65,6 +85,58 @@ export default function RunComparisonTab({ runs, batches, selectedBatchId, onRef
     } finally {
       setScLoading(false);
     }
+  }
+
+  function exportScenarioCsv() {
+    if (!scResult?.scenarios?.length) return;
+    const header = 'batch,days,status,optimal_capacity,days_used,utilization_pct,total_slack,feasible_calls,compute_ms,peak_mem_kb\n';
+    const rows = scResult.scenarios
+      .map((s) =>
+        [
+          scResult.batch_name,
+          s.days,
+          s.status,
+          s.optimal_capacity,
+          s.days_used,
+          s.utilization_pct,
+          s.total_slack,
+          s.feasible_calls,
+          s.compute_ms,
+          s.peak_mem_kb ?? '',
+        ]
+          .map(csvSafe)
+          .join(','),
+      )
+      .join('\n');
+    downloadTextFile('thresholdfit_multi_scenario.csv', header + rows, 'text/csv');
+  }
+
+  function exportComparisonCsv() {
+    if (!compData?.comparisons?.length) return;
+    const header = 'run_id,batch_name,algorithm,days_limit,parcel_count,optimal_capacity,feasible_calls,check_delta_pct,total_solve_ms,time_delta_pct,p95_check_ms,solves_per_sec,peak_mem_kb,utilization_pct\n';
+    const rows = compData.comparisons
+      .map((c) =>
+        [
+          c.run_id,
+          c.batch_name,
+          c.algorithm,
+          c.days_limit,
+          c.parcel_count,
+          c.optimal_capacity,
+          c.feasible_calls,
+          c.check_delta_pct,
+          c.total_solve_ms,
+          c.time_delta_pct,
+          c.p95_check_ms,
+          c.solves_per_sec ?? '',
+          c.peak_mem_kb ?? '',
+          c.utilization_pct ?? '',
+        ]
+          .map(csvSafe)
+          .join(','),
+      )
+      .join('\n');
+    downloadTextFile('thresholdfit_run_comparison.csv', header + rows, 'text/csv');
   }
 
   function renderDeltaBar(pct, lowerIsBetter = true) {
@@ -117,23 +189,71 @@ export default function RunComparisonTab({ runs, batches, selectedBatchId, onRef
               Test several delivery-day deadlines in one click and persist every run to MongoDB.
             </p>
           </div>
+          <div className="flex items-center gap-2">
+            <div className="flex rounded-lg p-0.5 tf-subtle text-xs">
+              <button
+                type="button"
+                onClick={() => setScMode('batch')}
+                className={`px-2.5 py-1 rounded-md font-medium transition whitespace-nowrap ${
+                  scMode === 'batch' ? 'bg-indigo-600 text-white' : ''
+                }`}
+              >
+                Saved Batch
+              </button>
+              <button
+                type="button"
+                onClick={() => setScMode('inline')}
+                className={`px-2.5 py-1 rounded-md font-medium transition whitespace-nowrap ${
+                  scMode === 'inline' ? 'bg-indigo-600 text-white' : ''
+                }`}
+              >
+                Inline
+              </button>
+            </div>
+            {scResult?.scenarios?.length > 0 && (
+              <button type="button" onClick={exportScenarioCsv} className="tf-btn-ghost py-1.5 px-2.5 text-xs flex items-center gap-1 whitespace-nowrap">
+                <Download className="w-3.5 h-3.5" /> CSV
+              </button>
+            )}
+          </div>
         </div>
         <div className="flex flex-wrap items-end gap-3 text-xs">
-          <label className="space-y-1 flex-1 min-w-[200px]">
-            <span>Batch</span>
-            <select value={scBatchId || batches[0]?.batch_id || ''} onChange={(e) => setScBatchId(e.target.value)} className="tf-input w-full">
-              {batches.map((b) => (
-                <option key={b.batch_id} value={b.batch_id}>
-                  {b.name} ({fmtNum(b.parcel_count)})
-                </option>
-              ))}
-            </select>
-          </label>
+          {scMode === 'batch' ? (
+            <label className="space-y-1 flex-1 min-w-[200px]">
+              <span>Batch</span>
+              <select
+                value={scBatchId || batches[0]?.batch_id || ''}
+                onChange={(e) => setScBatchId(e.target.value)}
+                className="tf-input w-full"
+              >
+                {batches.length === 0 && <option value="">No batches yet</option>}
+                {batches.map((b) => (
+                  <option key={b.batch_id} value={b.batch_id}>
+                    {b.name} ({fmtNum(b.parcel_count)})
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <label className="space-y-1 flex-1 min-w-[200px]">
+              <span>Ordered Inline Weights</span>
+              <input
+                value={scInlineText}
+                onChange={(e) => setScInlineText(e.target.value)}
+                className="tf-input w-full font-mono-code"
+                placeholder="10, 20, 30, 40, 50"
+              />
+            </label>
+          )}
           <label className="space-y-1 flex-1 min-w-[180px]">
             <span>Delivery Days List</span>
             <input value={scDaysInput} onChange={(e) => setScDaysInput(e.target.value)} className="tf-input w-full font-mono-code" placeholder="2, 3, 5, 7, 10" />
           </label>
-          <button type="submit" disabled={scLoading} className="tf-btn-primary flex items-center gap-1.5">
+          <button
+            type="submit"
+            disabled={scLoading || (scMode === 'batch' && batches.length === 0)}
+            className="tf-btn-primary flex items-center gap-1.5"
+          >
             <Play className="w-3.5 h-3.5" /> {scLoading ? 'Running…' : 'Run Scenarios'}
           </button>
         </div>
@@ -186,9 +306,16 @@ export default function RunComparisonTab({ runs, batches, selectedBatchId, onRef
               First selected run acts as the Baseline (control); diverging bars highlight % change vs baseline.
             </p>
           </div>
-          <button onClick={handleCompare} disabled={loading || selectedIds.length < 2} className="tf-btn-primary">
-            {loading ? 'Comparing…' : `Compare (${selectedIds.length})`}
-          </button>
+          <div className="flex items-center gap-2">
+            {compData?.comparisons?.length > 0 && (
+              <button onClick={exportComparisonCsv} className="tf-btn-ghost py-2 px-3 text-xs flex items-center gap-1.5">
+                <Download className="w-3.5 h-3.5" /> Export CSV
+              </button>
+            )}
+            <button onClick={handleCompare} disabled={loading || selectedIds.length < 2} className="tf-btn-primary">
+              {loading ? 'Comparing…' : `Compare (${selectedIds.length})`}
+            </button>
+          </div>
         </div>
 
         {/* Picker chips */}
