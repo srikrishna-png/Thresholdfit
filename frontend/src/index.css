@@ -56,6 +56,13 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Keep theme switching crisp without leaving pills half-transitioned */
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}
+
 .font-mono-code {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 }

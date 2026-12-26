@@ -52,8 +52,14 @@ export default function Sidebar({ activeTab, onSelect, collapsed, onToggle }) {
       }}
     >
       {/* Brand */}
-      <div className="flex items-center justify-between px-4 h-16 border-b border-white/10">
-        <div className="flex items-center gap-2.5 overflow-hidden">
+      <div
+        className={`border-b border-white/10 ${
+          collapsed
+            ? 'flex flex-col items-center justify-center gap-1.5 py-2.5 px-2'
+            : 'flex items-center justify-between px-4 h-16'
+        }`}
+      >
+        <div className={`flex items-center gap-2.5 overflow-hidden ${collapsed ? 'justify-center' : ''}`}>
           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-400 flex items-center justify-center shrink-0 shadow-lg shadow-indigo-900/40">
             <TrendingUp className="w-5 h-5 text-white" />
           </div>
@@ -66,6 +72,8 @@ export default function Sidebar({ activeTab, onSelect, collapsed, onToggle }) {
         </div>
         <button
           onClick={onToggle}
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-expanded={!collapsed}
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition"
         >
@@ -117,8 +125,8 @@ export default function Sidebar({ activeTab, onSelect, collapsed, onToggle }) {
       {/* Footer note */}
       {!collapsed && (
         <div className="p-3 m-3 rounded-xl bg-white/5 border border-white/10 text-[11px] text-slate-400 leading-relaxed">
-          <div className="font-semibold text-slate-200 mb-0.5">App #1 Active</div>
-          Multi-Stop Manifest Capacity · Apps #2 &amp; #3 ready to plug in next.
+          <div className="font-semibold text-slate-200 mb-0.5">ThresholdFit Trifecta</div>
+          Manifest Capacity · QueueFit (Live) &amp; CorridorFit.
         </div>
       )}
     </aside>

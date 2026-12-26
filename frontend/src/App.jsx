@@ -56,15 +56,55 @@ function TabLoader() {
   );
 }
 
+const DEFAULT_SETTINGS = {
+  maxLinearProbes: 10000,
+  persistRuns: true,
+  compareLinearDefault: true,
+};
+
+function loadSavedSettings() {
+  try {
+    const raw = localStorage.getItem('tf-settings');
+    if (!raw) return DEFAULT_SETTINGS;
+    const parsed = JSON.parse(raw);
+    return {
+      maxLinearProbes: Math.max(100, Math.min(50000, Number(parsed.maxLinearProbes) || DEFAULT_SETTINGS.maxLinearProbes)),
+      persistRuns: typeof parsed.persistRuns === 'boolean' ? parsed.persistRuns : DEFAULT_SETTINGS.persistRuns,
+      compareLinearDefault:
+        typeof parsed.compareLinearDefault === 'boolean'
+          ? parsed.compareLinearDefault
+          : DEFAULT_SETTINGS.compareLinearDefault,
+    };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+function loadCustomMemoryBatches() {
+  try {
+    const raw = localStorage.getItem('tf-custom-batches');
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomMemoryBatches(arr) {
+  try {
+    localStorage.setItem('tf-custom-batches', JSON.stringify(arr.slice(0, 25)));
+  } catch {
+    /* quota full or private browsing */
+  }
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState('optimizer');
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [darkMode, setDarkMode] = useState(() => localStorage.getItem('tf-theme') === 'dark');
-  const [settings, setSettings] = useState({
-    maxLinearProbes: 10000,
-    persistRuns: true,
-    compareLinearDefault: true,
-  });
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 1024,
+  );
+  const [darkMode, setDarkMode] = useState(() => localStorage.getItem('tf-theme') !== 'light');
+  const [settings, setSettings] = useState(loadSavedSettings);
 
   const [health, setHealth] = useState(null);
   const [batches, setBatches] = useState([]);
@@ -74,18 +114,46 @@ export default function App() {
   const [rangeFilter, setRangeFilter] = useState('all');
   const [lastResult, setLastResult] = useState(null);
   const [appError, setAppError] = useState('');
+  const [restoredMemPresets, setRestoredMemPresets] = useState(false);
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', darkMode);
+    const root = document.documentElement;
+    root.classList.add('theme-switching');
+    root.classList.toggle('dark', darkMode);
     localStorage.setItem('tf-theme', darkMode ? 'dark' : 'light');
+    const raf = requestAnimationFrame(() => root.classList.remove('theme-switching'));
+    return () => cancelAnimationFrame(raf);
   }, [darkMode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('tf-settings', JSON.stringify(settings));
+    } catch {
+      /* ignore storage errors */
+    }
+  }, [settings]);
+
+  useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth < 1024) setSidebarCollapsed(true);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const refreshHealth = useCallback(async () => {
     try {
       const h = await api.health();
       setHealth(h);
+      return h;
     } catch {
-      setHealth({ api: 'offline', mongodb: { connected: false, error: 'Cannot reach FastAPI backend.' } });
+      const off = {
+        api: 'offline',
+        storage_mode: 'offline',
+        mongodb: { connected: false, error: 'Cannot reach FastAPI backend.' },
+      };
+      setHealth(off);
+      return off;
     }
   }, []);
 
@@ -99,8 +167,9 @@ export default function App() {
         const spec = list.find((b) => b.batch_id === 'batch-spec-sample-1');
         return spec ? spec.batch_id : list[0]?.batch_id || '';
       });
+      return list;
     } catch {
-      /* handled by health indicator */
+      return [];
     }
   }, []);
 
@@ -123,10 +192,66 @@ export default function App() {
     refreshRunsAndAnalytics('all');
   }, [refreshHealth, refreshBatches, refreshRunsAndAnalytics]);
 
+  // Restore user-saved custom presets into built-in memory store across page reloads/restarts
+  useEffect(() => {
+    if (restoredMemPresets || health?.storage_mode !== 'memory' || batches.length === 0) return;
+    setRestoredMemPresets(true);
+    const saved = loadCustomMemoryBatches();
+    if (!saved.length) return;
+    const existingKeys = new Set(batches.map((b) => `${b.name}::${b.parcel_count}::${b.total_weight}`));
+    const missing = saved.filter(
+      (s) => s && s.name && Array.isArray(s.weights) && s.weights.length > 0 && !existingKeys.has(`${s.name}::${s.weights.length}::${s.weights.reduce((a, b) => a + b, 0)}`),
+    );
+    if (!missing.length) return;
+    Promise.allSettled(
+      missing.map((m) =>
+        api.createBatch({
+          name: m.name,
+          weights: m.weights,
+          default_days: m.default_days || 3,
+          distribution: m.distribution || 'custom',
+          description: m.description || 'Restored from localStorage backup',
+        }),
+      ),
+    ).then(() => refreshBatches());
+  }, [health?.storage_mode, batches, restoredMemPresets, refreshBatches]);
+
+  const handleBackupCustomBatch = useCallback((entry) => {
+    if (health?.storage_mode !== 'memory' || !entry?.name || !Array.isArray(entry.weights) || entry.weights.length > 500) {
+      return;
+    }
+    const existing = loadCustomMemoryBatches().filter((b) => b.name !== entry.name);
+    saveCustomMemoryBatches([entry, ...existing]);
+  }, [health?.storage_mode]);
+
   async function handleOptimizeComplete(result) {
     setLastResult(result);
     setAppError('');
     await Promise.all([refreshRunsAndAnalytics(rangeFilter), refreshHealth()]);
+  }
+
+  async function handleQuickLoadSample() {
+    setAppError('');
+    try {
+      const hasSample = batches.some((b) => b.batch_id === 'batch-spec-sample-1');
+      const data = await api.optimize({
+        ...(hasSample ? { batch_id: 'batch-spec-sample-1' } : { weights: [10, 20, 30, 40, 50] }),
+        days: 3,
+        lo: 50,
+        hi: 150,
+        algorithm: 'binary',
+        compare_linear: true,
+        persist: settings.persistRuns,
+        measure_memory: true,
+        include_sensitivity: true,
+      });
+      await handleOptimizeComplete({
+        ...data,
+        input_weights: hasSample ? null : [10, 20, 30, 40, 50],
+      });
+    } catch (err) {
+      setAppError(`Could not load Spec Sample 1: ${err.message}`);
+    }
   }
 
   async function handleReplayRun(runId) {
@@ -164,6 +289,9 @@ export default function App() {
           strategy,
           feasible_calls: doc.feasible_calls,
           total_solve_ms: doc.compute_ms,
+          min_check_ms: doc.min_check_ms,
+          max_check_ms: doc.max_check_ms,
+          avg_check_ms: doc.avg_check_ms,
           p95_check_ms: doc.p95_check_ms,
           solves_per_sec: doc.solves_per_sec,
           peak_mem_kb: doc.peak_mem_kb,
@@ -186,6 +314,8 @@ export default function App() {
     setRangeFilter(newRange);
     refreshRunsAndAnalytics(newRange);
   }
+
+  const storageMode = health?.storage_mode || (health?.mongodb?.connected ? 'mongo' : 'memory');
 
   return (
     <div className="min-h-screen flex" style={{ background: 'var(--bg-app)', color: 'var(--text-primary)' }}>
@@ -214,7 +344,7 @@ export default function App() {
                 <span className="flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0" /> {appError}
                 </span>
-                <button onClick={() => setAppError('')} className="p-1 hover:bg-rose-500/15 rounded">
+                <button onClick={() => setAppError('')} aria-label="Dismiss error" className="p-1 hover:bg-rose-500/15 rounded">
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -227,10 +357,13 @@ export default function App() {
                   batches={batches}
                   selectedBatchId={selectedBatchId}
                   onSelectBatch={setSelectedBatchId}
+                  onRefreshBatches={refreshBatches}
+                  onBackupCustomBatch={handleBackupCustomBatch}
                   lastResult={lastResult}
                   onOptimizeComplete={handleOptimizeComplete}
                   recentRuns={runs}
                   analytics={analytics}
+                  storageMode={storageMode}
                   settings={settings}
                   onNavigate={setActiveTab}
                   onReplayRun={handleReplayRun}
@@ -238,10 +371,19 @@ export default function App() {
                 />
               )}
               {activeTab === 'cargo' && (
-                <CargoPlannerTab lastResult={lastResult} darkMode={darkMode} onNavigate={setActiveTab} />
+                <CargoPlannerTab
+                  lastResult={lastResult}
+                  darkMode={darkMode}
+                  onNavigate={setActiveTab}
+                  onQuickLoadSample={handleQuickLoadSample}
+                />
               )}
               {activeTab === 'trace' && (
-                <AlgorithmTraceTab lastResult={lastResult} onNavigate={setActiveTab} />
+                <AlgorithmTraceTab
+                  lastResult={lastResult}
+                  onNavigate={setActiveTab}
+                  onQuickLoadSample={handleQuickLoadSample}
+                />
               )}
               {activeTab === 'benchmarks' && <BenchmarksTab darkMode={darkMode} />}
               {activeTab === 'edges' && (
@@ -255,7 +397,9 @@ export default function App() {
               {activeTab === 'datasets' && (
                 <DatasetStudioTab
                   batches={batches}
+                  storageMode={storageMode}
                   onRefreshBatches={refreshBatches}
+                  onBackupCustomBatch={handleBackupCustomBatch}
                   onUseBatch={handleUseBatch}
                 />
               )}
@@ -271,6 +415,7 @@ export default function App() {
                 <HistoryAnalyticsTab
                   runs={runs}
                   analytics={analytics}
+                  storageMode={storageMode}
                   rangeFilter={rangeFilter}
                   onChangeRange={handleChangeRange}
                   onReplayRun={handleReplayRun}

@@ -42,7 +42,8 @@ export default function TopBar({
   }, []);
 
   const currentItem = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.id === activeTab);
-  const mongoOk = health?.mongodb?.connected;
+  const mongoOk = Boolean(health?.mongodb?.connected);
+  const memoryMode = Boolean(health && !mongoOk && health.storage_mode === 'memory');
   const shortTarget = health?.mongodb?.target?.startsWith('Atlas') ? 'Atlas' : health?.mongodb?.target;
 
   return (
@@ -128,8 +129,8 @@ export default function TopBar({
                       CorridorFit
                     </span>
                   </div>
-                  <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                    Max-min greedy spacing · standalone companion app
+                  <div className="text-[11px] mt-0.5 whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
+                    Max-min greedy · companion app
                   </div>
                 </div>
               </div>
@@ -147,7 +148,13 @@ export default function TopBar({
           >
             <span
               className={`w-2 h-2 rounded-full shrink-0 ${
-                health === null ? 'bg-amber-400 animate-pulse' : mongoOk ? 'bg-emerald-500' : 'bg-rose-500'
+                health === null
+                  ? 'bg-amber-400 animate-pulse'
+                  : mongoOk
+                    ? 'bg-emerald-500'
+                    : memoryMode
+                      ? 'bg-cyan-400'
+                      : 'bg-rose-500'
               }`}
             />
             <Database className="w-3.5 h-3.5 opacity-75 shrink-0" />
@@ -156,7 +163,9 @@ export default function TopBar({
                 ? 'Checking…'
                 : mongoOk
                   ? `${shortTarget} · ${health.mongodb.ping_ms} ms`
-                  : 'DB Offline'}
+                  : memoryMode
+                    ? 'Built-in Store'
+                    : 'DB Offline'}
             </span>
           </button>
           {openMenu === 'health' && (
@@ -179,12 +188,17 @@ export default function TopBar({
                   <div className="font-semibold text-emerald-500">{health?.api || 'offline'}</div>
                 </div>
                 <div className="tf-subtle rounded-lg p-2">
-                  <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>MongoDB Ping</div>
-                  <div className={`font-semibold ${mongoOk ? 'text-emerald-500' : 'text-rose-500'}`}>
-                    {mongoOk ? `${health.mongodb.ping_ms} ms` : 'Disconnected'}
+                  <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>Storage Engine</div>
+                  <div className={`font-semibold ${mongoOk ? 'text-emerald-500' : memoryMode ? 'text-cyan-600 dark:text-cyan-400' : 'text-rose-500'}`}>
+                    {mongoOk ? `${health.mongodb.ping_ms} ms` : memoryMode ? 'In-Memory' : 'Offline'}
                   </div>
                 </div>
               </div>
+              {memoryMode && (
+                <div className="p-2 rounded-lg text-[11px] bg-cyan-500/10 border border-cyan-500/25 text-cyan-700 dark:text-cyan-300">
+                  MongoDB is offline — automatically running on the fast built-in in-memory store (custom presets ≤ 500 parcels back up to localStorage).
+                </div>
+              )}
               {mongoOk && (
                 <div className="space-y-1 text-xs">
                   <div className="flex justify-between gap-2">
@@ -234,6 +248,7 @@ export default function TopBar({
         {/* Theme toggle */}
         <button
           onClick={onToggleTheme}
+          aria-label={darkMode ? 'Switch to Light mode' : 'Switch to Dark mode'}
           title={darkMode ? 'Switch to Light mode' : 'Switch to Dark mode'}
           className="tf-btn-ghost p-2"
         >

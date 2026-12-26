@@ -32,6 +32,7 @@ export const api = {
   getBatch: (id, offset = 0, limit = 60) => request(`/api/batches/${encodeURIComponent(id)}?offset=${offset}&limit=${limit}`),
   getBatchAnomalies: (id) => request(`/api/batches/${encodeURIComponent(id)}/anomalies`),
   createBatch: (body) => request('/api/batches', { method: 'POST', body: JSON.stringify(body) }),
+  updateBatch: (id, body) => request(`/api/batches/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
   uploadBatch: (formData) => request('/api/batches/upload', { method: 'POST', body: formData }),
   generateBatch: (body) => request('/api/batches/generate', { method: 'POST', body: JSON.stringify(body) }),
   seedBatches: (body = {}) => request('/api/batches/seed', { method: 'POST', body: JSON.stringify(body) }),
@@ -88,4 +89,16 @@ export function downloadTextFile(filename, content, mime = 'application/json') {
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+export function csvSafe(val) {
+  if (val === null || val === undefined) return '';
+  let s = String(val);
+  if (s && ['=', '+', '-', '@', '\t', '\r'].includes(s[0])) {
+    s = `'${s}`;
+  }
+  if (/[",\n\r]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
 }
