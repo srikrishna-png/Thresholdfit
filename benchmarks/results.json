@@ -1,7 +1,7 @@
 {
   "bench_id": "bench-required-50k-1m",
   "engine": "manifest",
-  "generated_at": "2026-12-24T07:54:46.598324+00:00",
+  "generated_at": "2026-12-26T15:08:10.270347+00:00",
   "item_count": 50000,
   "range_lo": 1,
   "range_hi": 1000000,
@@ -26,26 +26,37 @@
       "runs": 5,
       "binary": {
         "avg_calls": 21.0,
-        "avg_solve_ms": 64.61,
-        "median_solve_ms": 64.74,
-        "min_solve_ms": 62.355,
-        "max_solve_ms": 66.671,
-        "avg_p95_check_ms": 3.546,
-        "solves_per_sec": 15.478
+        "avg_solve_ms": 56.497,
+        "median_solve_ms": 55.114,
+        "min_solve_ms": 54.381,
+        "max_solve_ms": 60.102,
+        "avg_p95_check_ms": 3.0847,
+        "solves_per_sec": 17.7,
+        "peak_mem_kb": 0.36
+      },
+      "exponential": {
+        "avg_calls": 29.0,
+        "avg_solve_ms": 40.859,
+        "median_solve_ms": 40.934,
+        "min_solve_ms": 40.361,
+        "max_solve_ms": 41.265,
+        "avg_p95_check_ms": 2.7281,
+        "solves_per_sec": 24.474,
+        "peak_mem_kb": 1.36
       },
       "linear": {
         "capped": true,
         "cap_limit": 5000,
         "measured_calls": 5000,
-        "measured_ms": 4687.468,
+        "measured_ms": 3393.874,
         "avg_calls": 10114,
-        "avg_solve_ms": 9457.808,
-        "median_solve_ms": 9457.808,
-        "avg_p95_check_ms": 1.981,
-        "solves_per_sec": 0.105733
+        "avg_solve_ms": 6856.63,
+        "median_solve_ms": 6856.63,
+        "avg_p95_check_ms": 1.2922,
+        "solves_per_sec": 0.145844
       },
       "check_speedup_x": 481.62,
-      "time_speedup_x": 146.38,
+      "time_speedup_x": 121.36,
       "check_reduction_pct": 99.7924,
       "theoretical_max_binary_probes": 21
     },
@@ -66,26 +77,37 @@
       "runs": 5,
       "binary": {
         "avg_calls": 21.0,
-        "avg_solve_ms": 60.28,
-        "median_solve_ms": 60.444,
-        "min_solve_ms": 56.483,
-        "max_solve_ms": 64.954,
-        "avg_p95_check_ms": 3.5409,
-        "solves_per_sec": 16.589
+        "avg_solve_ms": 51.254,
+        "median_solve_ms": 51.106,
+        "min_solve_ms": 50.564,
+        "max_solve_ms": 52.481,
+        "avg_p95_check_ms": 2.723,
+        "solves_per_sec": 19.511,
+        "peak_mem_kb": 0.28
+      },
+      "exponential": {
+        "avg_calls": 39.0,
+        "avg_solve_ms": 48.67,
+        "median_solve_ms": 48.492,
+        "min_solve_ms": 48.038,
+        "max_solve_ms": 49.653,
+        "avg_p95_check_ms": 2.6793,
+        "solves_per_sec": 20.546,
+        "peak_mem_kb": 1.06
       },
       "linear": {
         "capped": true,
         "cap_limit": 5000,
         "measured_calls": 5000,
-        "measured_ms": 78.352,
+        "measured_ms": 64.272,
         "avg_calls": 500730,
-        "avg_solve_ms": 7676.742,
-        "median_solve_ms": 7676.742,
-        "avg_p95_check_ms": 0.0285,
-        "solves_per_sec": 0.130264
+        "avg_solve_ms": 6315.627,
+        "median_solve_ms": 6315.627,
+        "avg_p95_check_ms": 0.0236,
+        "solves_per_sec": 0.158337
       },
       "check_speedup_x": 23844.29,
-      "time_speedup_x": 127.35,
+      "time_speedup_x": 123.22,
       "check_reduction_pct": 99.9958,
       "theoretical_max_binary_probes": 21
     },
@@ -106,26 +128,37 @@
       "runs": 5,
       "binary": {
         "avg_calls": 21.0,
-        "avg_solve_ms": 60.854,
-        "median_solve_ms": 60.773,
-        "min_solve_ms": 59.539,
-        "max_solve_ms": 61.919,
-        "avg_p95_check_ms": 3.5386,
-        "solves_per_sec": 16.433
+        "avg_solve_ms": 55.006,
+        "median_solve_ms": 55.003,
+        "min_solve_ms": 52.49,
+        "max_solve_ms": 56.955,
+        "avg_p95_check_ms": 3.0436,
+        "solves_per_sec": 18.18,
+        "peak_mem_kb": 0.31
+      },
+      "exponential": {
+        "avg_calls": 41.0,
+        "avg_solve_ms": 56.355,
+        "median_solve_ms": 55.543,
+        "min_solve_ms": 54.46,
+        "max_solve_ms": 60.047,
+        "avg_p95_check_ms": 2.9598,
+        "solves_per_sec": 17.745,
+        "peak_mem_kb": 1.22
       },
       "linear": {
         "capped": true,
         "cap_limit": 5000,
         "measured_calls": 5000,
-        "measured_ms": 41.859,
+        "measured_ms": 36.019,
         "avg_calls": 991396,
-        "avg_solve_ms": 8004.244,
-        "median_solve_ms": 8004.244,
-        "avg_p95_check_ms": 0.0162,
-        "solves_per_sec": 0.124934
+        "avg_solve_ms": 6905.965,
+        "median_solve_ms": 6905.965,
+        "avg_p95_check_ms": 0.0125,
+        "solves_per_sec": 0.144802
       },
       "check_speedup_x": 47209.33,
-      "time_speedup_x": 131.53,
+      "time_speedup_x": 125.55,
       "check_reduction_pct": 99.9979,
       "theoretical_max_binary_probes": 21
     }
@@ -148,26 +181,37 @@
       "runs": 5,
       "binary": {
         "avg_calls": 8.0,
-        "avg_solve_ms": 24.04,
-        "median_solve_ms": 22.809,
-        "min_solve_ms": 21.172,
-        "max_solve_ms": 29.166,
-        "avg_p95_check_ms": 3.9495,
-        "solves_per_sec": 41.597
+        "avg_solve_ms": 18.908,
+        "median_solve_ms": 19.068,
+        "min_solve_ms": 18.459,
+        "max_solve_ms": 19.201,
+        "avg_p95_check_ms": 2.5723,
+        "solves_per_sec": 52.887,
+        "peak_mem_kb": 0.16
+      },
+      "exponential": {
+        "avg_calls": 13.0,
+        "avg_solve_ms": 13.998,
+        "median_solve_ms": 13.999,
+        "min_solve_ms": 13.667,
+        "max_solve_ms": 14.216,
+        "avg_p95_check_ms": 2.5515,
+        "solves_per_sec": 71.437,
+        "peak_mem_kb": 0.88
       },
       "linear": {
         "capped": false,
         "cap_limit": null,
         "avg_calls": 64.0,
-        "avg_solve_ms": 66.625,
-        "median_solve_ms": 64.039,
-        "min_solve_ms": 62.626,
-        "max_solve_ms": 73.0,
-        "avg_p95_check_ms": 3.0615,
-        "solves_per_sec": 15.009
+        "avg_solve_ms": 55.409,
+        "median_solve_ms": 55.263,
+        "min_solve_ms": 54.581,
+        "max_solve_ms": 56.392,
+        "avg_p95_check_ms": 2.3392,
+        "solves_per_sec": 18.048
       },
       "check_speedup_x": 8.0,
-      "time_speedup_x": 2.77,
+      "time_speedup_x": 2.93,
       "check_reduction_pct": 87.5,
       "theoretical_max_binary_probes": 8
     },
@@ -188,26 +232,37 @@
       "runs": 5,
       "binary": {
         "avg_calls": 11.0,
-        "avg_solve_ms": 40.055,
-        "median_solve_ms": 39.979,
-        "min_solve_ms": 39.053,
-        "max_solve_ms": 41.591,
-        "avg_p95_check_ms": 4.3132,
-        "solves_per_sec": 24.966
+        "avg_solve_ms": 34.049,
+        "median_solve_ms": 33.989,
+        "min_solve_ms": 33.149,
+        "max_solve_ms": 35.569,
+        "avg_p95_check_ms": 3.4846,
+        "solves_per_sec": 29.37,
+        "peak_mem_kb": 0.25
+      },
+      "exponential": {
+        "avg_calls": 21.0,
+        "avg_solve_ms": 34.167,
+        "median_solve_ms": 34.021,
+        "min_solve_ms": 33.673,
+        "max_solve_ms": 34.714,
+        "avg_p95_check_ms": 3.3012,
+        "solves_per_sec": 29.268,
+        "peak_mem_kb": 1.03
       },
       "linear": {
         "capped": false,
         "cap_limit": null,
         "avg_calls": 637.0,
-        "avg_solve_ms": 864.202,
-        "median_solve_ms": 873.093,
-        "min_solve_ms": 781.674,
-        "max_solve_ms": 954.072,
-        "avg_p95_check_ms": 4.3339,
-        "solves_per_sec": 1.157
+        "avg_solve_ms": 699.683,
+        "median_solve_ms": 665.8,
+        "min_solve_ms": 655.674,
+        "max_solve_ms": 764.703,
+        "avg_p95_check_ms": 3.3367,
+        "solves_per_sec": 1.429
       },
       "check_speedup_x": 57.91,
-      "time_speedup_x": 21.58,
+      "time_speedup_x": 20.55,
       "check_reduction_pct": 98.2732,
       "theoretical_max_binary_probes": 11
     },
@@ -228,26 +283,37 @@
       "runs": 5,
       "binary": {
         "avg_calls": 15.0,
-        "avg_solve_ms": 46.626,
-        "median_solve_ms": 43.712,
-        "min_solve_ms": 43.072,
-        "max_solve_ms": 56.066,
-        "avg_p95_check_ms": 4.3732,
-        "solves_per_sec": 21.447
+        "avg_solve_ms": 36.993,
+        "median_solve_ms": 37.13,
+        "min_solve_ms": 36.385,
+        "max_solve_ms": 37.23,
+        "avg_p95_check_ms": 2.8219,
+        "solves_per_sec": 27.032,
+        "peak_mem_kb": 0.28
+      },
+      "exponential": {
+        "avg_calls": 27.0,
+        "avg_solve_ms": 36.103,
+        "median_solve_ms": 35.897,
+        "min_solve_ms": 35.451,
+        "max_solve_ms": 37.513,
+        "avg_p95_check_ms": 2.7198,
+        "solves_per_sec": 27.698,
+        "peak_mem_kb": 1.0
       },
       "linear": {
         "capped": true,
         "cap_limit": 5000,
         "measured_calls": 5000,
-        "measured_ms": 8079.559,
+        "measured_ms": 6097.803,
         "avg_calls": 5031,
-        "avg_solve_ms": 8116.416,
-        "median_solve_ms": 8116.416,
-        "avg_p95_check_ms": 3.7657,
-        "solves_per_sec": 0.123207
+        "avg_solve_ms": 6131.165,
+        "median_solve_ms": 6131.165,
+        "avg_p95_check_ms": 2.3288,
+        "solves_per_sec": 0.163101
       },
       "check_speedup_x": 335.4,
-      "time_speedup_x": 174.07,
+      "time_speedup_x": 165.74,
       "check_reduction_pct": 99.7018,
       "theoretical_max_binary_probes": 15
     },
@@ -268,26 +334,37 @@
       "runs": 5,
       "binary": {
         "avg_calls": 18.0,
-        "avg_solve_ms": 75.591,
-        "median_solve_ms": 69.43,
-        "min_solve_ms": 64.25,
-        "max_solve_ms": 100.125,
-        "avg_p95_check_ms": 6.0782,
-        "solves_per_sec": 13.229
+        "avg_solve_ms": 46.706,
+        "median_solve_ms": 47.044,
+        "min_solve_ms": 44.706,
+        "max_solve_ms": 49.413,
+        "avg_p95_check_ms": 3.1729,
+        "solves_per_sec": 21.411,
+        "peak_mem_kb": 0.34
+      },
+      "exponential": {
+        "avg_calls": 33.0,
+        "avg_solve_ms": 44.815,
+        "median_solve_ms": 44.95,
+        "min_solve_ms": 43.542,
+        "max_solve_ms": 46.726,
+        "avg_p95_check_ms": 2.8789,
+        "solves_per_sec": 22.314,
+        "peak_mem_kb": 1.09
       },
       "linear": {
         "capped": true,
         "cap_limit": 5000,
         "measured_calls": 5000,
-        "measured_ms": 916.372,
+        "measured_ms": 578.798,
         "avg_calls": 50530,
-        "avg_solve_ms": 9207.4,
-        "median_solve_ms": 9207.4,
-        "avg_p95_check_ms": 0.4681,
-        "solves_per_sec": 0.108608
+        "avg_solve_ms": 5830.355,
+        "median_solve_ms": 5830.355,
+        "avg_p95_check_ms": 0.2512,
+        "solves_per_sec": 0.171516
       },
       "check_speedup_x": 2807.22,
-      "time_speedup_x": 121.81,
+      "time_speedup_x": 124.83,
       "check_reduction_pct": 99.9644,
       "theoretical_max_binary_probes": 18
     },
@@ -308,26 +385,37 @@
       "runs": 5,
       "binary": {
         "avg_calls": 21.0,
-        "avg_solve_ms": 66.49,
-        "median_solve_ms": 65.048,
-        "min_solve_ms": 63.778,
-        "max_solve_ms": 72.401,
-        "avg_p95_check_ms": 4.0755,
-        "solves_per_sec": 15.04
+        "avg_solve_ms": 51.604,
+        "median_solve_ms": 51.423,
+        "min_solve_ms": 51.185,
+        "max_solve_ms": 52.764,
+        "avg_p95_check_ms": 2.7585,
+        "solves_per_sec": 19.378,
+        "peak_mem_kb": 0.28
+      },
+      "exponential": {
+        "avg_calls": 39.0,
+        "avg_solve_ms": 48.018,
+        "median_solve_ms": 48.222,
+        "min_solve_ms": 47.455,
+        "max_solve_ms": 48.558,
+        "avg_p95_check_ms": 2.5379,
+        "solves_per_sec": 20.826,
+        "peak_mem_kb": 1.06
       },
       "linear": {
         "capped": true,
         "cap_limit": 5000,
         "measured_calls": 5000,
-        "measured_ms": 81.926,
+        "measured_ms": 63.366,
         "avg_calls": 501356,
-        "avg_solve_ms": 8018.738,
-        "median_solve_ms": 8018.738,
-        "avg_p95_check_ms": 0.0331,
-        "solves_per_sec": 0.124708
+        "avg_solve_ms": 6237.696,
+        "median_solve_ms": 6237.696,
+        "avg_p95_check_ms": 0.023,
+        "solves_per_sec": 0.160316
       },
       "check_speedup_x": 23874.1,
-      "time_speedup_x": 120.6,
+      "time_speedup_x": 120.88,
       "check_reduction_pct": 99.9958,
       "theoretical_max_binary_probes": 21
     }
@@ -350,26 +438,37 @@
       "runs": 5,
       "binary": {
         "avg_calls": 21.0,
-        "avg_solve_ms": 1.176,
-        "median_solve_ms": 1.168,
-        "min_solve_ms": 1.164,
-        "max_solve_ms": 1.199,
-        "avg_p95_check_ms": 0.0567,
-        "solves_per_sec": 850.181
+        "avg_solve_ms": 1.086,
+        "median_solve_ms": 1.038,
+        "min_solve_ms": 1.024,
+        "max_solve_ms": 1.204,
+        "avg_p95_check_ms": 0.0657,
+        "solves_per_sec": 920.912,
+        "peak_mem_kb": 0.28
+      },
+      "exponential": {
+        "avg_calls": 39.0,
+        "avg_solve_ms": 0.997,
+        "median_solve_ms": 0.98,
+        "min_solve_ms": 0.978,
+        "max_solve_ms": 1.03,
+        "avg_p95_check_ms": 0.0522,
+        "solves_per_sec": 1002.748,
+        "peak_mem_kb": 1.19
       },
       "linear": {
         "capped": true,
         "cap_limit": 5000,
         "measured_calls": 5000,
-        "measured_ms": 3.272,
+        "measured_ms": 2.829,
         "avg_calls": 506783,
-        "avg_solve_ms": 206.94,
-        "median_solve_ms": 206.94,
-        "avg_p95_check_ms": 0.0006,
-        "solves_per_sec": 4.832324
+        "avg_solve_ms": 184.17,
+        "median_solve_ms": 184.17,
+        "avg_p95_check_ms": 0.0004,
+        "solves_per_sec": 5.429766
       },
       "check_speedup_x": 24132.52,
-      "time_speedup_x": 175.97,
+      "time_speedup_x": 169.59,
       "check_reduction_pct": 99.9959,
       "theoretical_max_binary_probes": 21
     },
@@ -390,26 +489,37 @@
       "runs": 5,
       "binary": {
         "avg_calls": 21.0,
-        "avg_solve_ms": 11.794,
-        "median_solve_ms": 11.588,
-        "min_solve_ms": 11.574,
-        "max_solve_ms": 12.493,
-        "avg_p95_check_ms": 0.6189,
-        "solves_per_sec": 84.789
+        "avg_solve_ms": 10.608,
+        "median_solve_ms": 10.309,
+        "min_solve_ms": 10.284,
+        "max_solve_ms": 11.171,
+        "avg_p95_check_ms": 0.5933,
+        "solves_per_sec": 94.267,
+        "peak_mem_kb": 0.31
+      },
+      "exponential": {
+        "avg_calls": 39.0,
+        "avg_solve_ms": 10.14,
+        "median_solve_ms": 10.041,
+        "min_solve_ms": 9.709,
+        "max_solve_ms": 10.613,
+        "avg_p95_check_ms": 0.5776,
+        "solves_per_sec": 98.622,
+        "peak_mem_kb": 1.19
       },
       "linear": {
         "capped": true,
         "cap_limit": 5000,
         "measured_calls": 5000,
-        "measured_ms": 19.39,
+        "measured_ms": 14.636,
         "avg_calls": 500247,
-        "avg_solve_ms": 1789.844,
-        "median_solve_ms": 1789.844,
-        "avg_p95_check_ms": 0.0074,
-        "solves_per_sec": 0.558708
+        "avg_solve_ms": 1354.189,
+        "median_solve_ms": 1354.189,
+        "avg_p95_check_ms": 0.0049,
+        "solves_per_sec": 0.73845
       },
       "check_speedup_x": 23821.29,
-      "time_speedup_x": 151.76,
+      "time_speedup_x": 127.66,
       "check_reduction_pct": 99.9958,
       "theoretical_max_binary_probes": 21
     },
@@ -430,26 +540,37 @@
       "runs": 5,
       "binary": {
         "avg_calls": 21.0,
-        "avg_solve_ms": 78.505,
-        "median_solve_ms": 79.348,
-        "min_solve_ms": 68.739,
-        "max_solve_ms": 86.866,
-        "avg_p95_check_ms": 4.9486,
-        "solves_per_sec": 12.738
+        "avg_solve_ms": 48.91,
+        "median_solve_ms": 48.702,
+        "min_solve_ms": 48.246,
+        "max_solve_ms": 49.5,
+        "avg_p95_check_ms": 2.5688,
+        "solves_per_sec": 20.446,
+        "peak_mem_kb": 0.28
+      },
+      "exponential": {
+        "avg_calls": 39.0,
+        "avg_solve_ms": 48.683,
+        "median_solve_ms": 48.542,
+        "min_solve_ms": 48.045,
+        "max_solve_ms": 49.975,
+        "avg_p95_check_ms": 2.6737,
+        "solves_per_sec": 20.541,
+        "peak_mem_kb": 1.09
       },
       "linear": {
         "capped": true,
         "cap_limit": 5000,
         "measured_calls": 5000,
-        "measured_ms": 124.216,
+        "measured_ms": 64.234,
         "avg_calls": 499529,
-        "avg_solve_ms": 12116.985,
-        "median_solve_ms": 12116.985,
-        "avg_p95_check_ms": 0.0491,
-        "solves_per_sec": 0.082529
+        "avg_solve_ms": 6287.252,
+        "median_solve_ms": 6287.252,
+        "avg_p95_check_ms": 0.0235,
+        "solves_per_sec": 0.159052
       },
       "check_speedup_x": 23787.1,
-      "time_speedup_x": 154.35,
+      "time_speedup_x": 128.55,
       "check_reduction_pct": 99.9958,
       "theoretical_max_binary_probes": 21
     }

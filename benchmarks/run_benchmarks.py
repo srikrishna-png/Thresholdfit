@@ -30,7 +30,7 @@ import numpy as np
 
 from backend.algo.generator import generate_target_percentile_dataset
 from backend.algo.manifest import manifest_feasible_fast
-from backend.algo.solver import binary_search_min, linear_scan_min
+from backend.algo.solver import binary_search_min, exponential_search_min, linear_scan_min
 
 OUT_DIR = ROOT / "benchmarks"
 CHARTS_DIR = OUT_DIR / "charts"
@@ -78,12 +78,23 @@ def _bench_case(item_count: int, range_lo: int, range_hi: int, pct: float, *, ru
     if warm.optimal > range_lo:
         assert fn(warm.optimal - 1) is False
 
+    # Separate single untimed tracemalloc pass so timing runs stay pure while recording empirical O(1) auxiliary space!
+    b_mem = binary_search_min(range_lo, range_hi, fn, record_trace=False, measure_memory=True)
+    e_mem = exponential_search_min(range_lo, range_hi, fn, record_trace=False, measure_memory=True)
+
     b_times, b_p95s, b_calls = [], [], []
+    e_times, e_p95s, e_calls = [], [], []
     for _ in range(runs):
         b = binary_search_min(range_lo, range_hi, fn, record_trace=False)
         b_times.append(b.total_solve_ms)
         b_p95s.append(b.p95_check_ms)
         b_calls.append(b.feasible_calls)
+
+        ex = exponential_search_min(range_lo, range_hi, fn, record_trace=False)
+        assert ex.optimal == warm.optimal
+        e_times.append(ex.total_solve_ms)
+        e_p95s.append(ex.p95_check_ms)
+        e_calls.append(ex.feasible_calls)
 
     # Linear scan (uncapped if expected probes <= linear_cap, else safely capped)
     expected_linear_probes = warm.optimal - range_lo + 1
@@ -129,7 +140,8 @@ def _bench_case(item_count: int, range_lo: int, range_hi: int, pct: float, *, ru
             l_calls.append(l.feasible_calls)
         linear_summary = {"capped": False, "cap_limit": None, **_stats_summary(l_times, l_p95s, l_calls)}
 
-    binary_summary = _stats_summary(b_times, b_p95s, b_calls)
+    binary_summary = {**_stats_summary(b_times, b_p95s, b_calls), "peak_mem_kb": b_mem.to_dict()["peak_mem_kb"]}
+    exp_summary = {**_stats_summary(e_times, e_p95s, e_calls), "peak_mem_kb": e_mem.to_dict()["peak_mem_kb"]}
     speedup_calls = round(linear_summary["avg_calls"] / binary_summary["avg_calls"], 2) if binary_summary["avg_calls"] > 0 else 0.0
     speedup_time = round(linear_summary["avg_solve_ms"] / binary_summary["avg_solve_ms"], 2) if binary_summary["avg_solve_ms"] > 0 else 0.0
     reduction_pct = round((linear_summary["avg_calls"] - binary_summary["avg_calls"]) / linear_summary["avg_calls"] * 100.0, 4) if linear_summary["avg_calls"] > 0 else 0.0
@@ -150,6 +162,7 @@ def _bench_case(item_count: int, range_lo: int, range_hi: int, pct: float, *, ru
         "total_weight": ds["total_weight"],
         "runs": runs,
         "binary": binary_summary,
+        "exponential": exp_summary,
         "linear": linear_summary,
         "check_speedup_x": speedup_calls,
         "time_speedup_x": speedup_time,
@@ -176,14 +189,17 @@ def _generate_charts(results: dict) -> None:
     sweep = results["range_sweep"]
     ranges = [s["range_size"] for s in sweep]
     b_calls = [s["binary"]["avg_calls"] for s in sweep]
+    e_calls = [s["exponential"]["avg_calls"] for s in sweep]
     l_calls = [s["linear"]["avg_calls"] for s in sweep]
     b_ms = [s["binary"]["avg_solve_ms"] for s in sweep]
+    e_ms = [s["exponential"]["avg_solve_ms"] for s in sweep]
     l_ms = [s["linear"]["avg_solve_ms"] for s in sweep]
     l_capped = [s["linear"]["capped"] for s in sweep]
 
     # 1. Calls vs Range Size (log-log)
     fig, ax = plt.subplots(figsize=(8.2, 4.8), dpi=150)
     ax.plot(ranges, l_calls, marker="o", linewidth=2.2, color="#e11d48", label="Linear Scan (x* near 50%, projected if capped)")
+    ax.plot(ranges, e_calls, marker="^", linewidth=2.0, linestyle="--", color="#06b6d4", label="Exponential + Binary")
     ax.plot(ranges, b_calls, marker="s", linewidth=2.5, color="#4f46e5", label="Binary Search on Answer")
     for r, lc, cap in zip(ranges, l_calls, l_capped):
         tag = f"{int(lc):,}*" if cap else f"{int(lc):,}"
@@ -204,7 +220,8 @@ def _generate_charts(results: dict) -> None:
     # 2. Solve Time vs Range Size (log-log)
     fig, ax = plt.subplots(figsize=(8.2, 4.8), dpi=150)
     ax.plot(ranges, l_ms, marker="o", linewidth=2.2, color="#f97316", label="Linear Scan Solve Time (ms)")
-    ax.plot(ranges, b_ms, marker="s", linewidth=2.5, color="#0ea5e9", label="Binary Search Solve Time (ms)")
+    ax.plot(ranges, e_ms, marker="^", linewidth=2.0, linestyle="--", color="#06b6d4", label="Exponential + Binary (ms)")
+    ax.plot(ranges, b_ms, marker="s", linewidth=2.5, color="#4f46e5", label="Binary Search Solve Time (ms)")
     ax.set_xscale("log")
     ax.set_yscale("log")
     ax.set_xlabel("Search Range Size (HI - LO + 1)")
@@ -220,10 +237,11 @@ def _generate_charts(results: dict) -> None:
     cases = results["cases"]
     labels = [f"x* ≈ {c['label']}\n({c['actual_x']:,})" for c in cases]
     x = np.arange(len(labels))
-    width = 0.36
+    width = 0.26
     fig, ax = plt.subplots(figsize=(8.2, 4.8), dpi=150)
-    bars_l = ax.bar(x - width / 2, [c["linear"]["avg_calls"] for c in cases], width, label="Linear Scan (projected if capped)", color="#e11d48")
-    bars_b = ax.bar(x + width / 2, [c["binary"]["avg_calls"] for c in cases], width, label="Binary Search on Answer", color="#4f46e5")
+    bars_l = ax.bar(x - width, [c["linear"]["avg_calls"] for c in cases], width, label="Linear Scan (projected if capped)", color="#e11d48")
+    bars_e = ax.bar(x, [c["exponential"]["avg_calls"] for c in cases], width, label="Exponential + Binary", color="#06b6d4")
+    bars_b = ax.bar(x + width, [c["binary"]["avg_calls"] for c in cases], width, label="Binary Search on Answer", color="#4f46e5")
     ax.set_yscale("log")
     ax.set_xticks(x)
     ax.set_xticklabels(labels)
@@ -232,6 +250,9 @@ def _generate_charts(results: dict) -> None:
     for b in bars_l:
         h = b.get_height()
         ax.annotate(f"{int(h):,}", (b.get_x() + b.get_width() / 2, h), xytext=(0, 4), textcoords="offset points", ha="center", fontsize=8.5, color="#9f1239")
+    for b in bars_e:
+        h = b.get_height()
+        ax.annotate(f"{int(h)}", (b.get_x() + b.get_width() / 2, h), xytext=(0, 4), textcoords="offset points", ha="center", fontsize=8.0, color="#0e7490")
     for b in bars_b:
         h = b.get_height()
         ax.annotate(f"{int(h)}", (b.get_x() + b.get_width() / 2, h), xytext=(0, 4), textcoords="offset points", ha="center", fontsize=8.5, color="#3730a3")
