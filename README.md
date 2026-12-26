@@ -7,6 +7,8 @@
 **Exact Boundary Optimization with Binary Search on Answer, Exponential (Galloping) Search & Monotonic Feasibility Checking**  
 *App #1: Multi-Stop Manifest Capacity (Logistics)* — Live at **[thresholdfit.vercel.app](https://thresholdfit.vercel.app)** · Swagger API at **[thresholdfit.vercel.app/docs](https://thresholdfit.vercel.app/docs)**. **Zero Docker required.**
 
+![ThresholdFit Optimizer UI](docs/screenshots/optimizer_ui.png)
+
 ![ThresholdFit Position Invariance](benchmarks/charts/position_invariance.png)
 
 ---
@@ -211,15 +213,38 @@ erDiagram
 
 ## Verified Benchmarks (`M = 50,000`, `R = [1, 1,000,000]`)
 
-Measured on Python `3.14.0` via `benchmarks/run_benchmarks.py` (1 warmup + **5 timed runs averaged**, nearest-rank `p95`, balanced small parcels with **no single-parcel shortcut**):
+Measured on Python `3.14.0` via `benchmarks/run_benchmarks.py` (1 warmup + **5 timed runs averaged**, nearest-rank `p95`, separate untimed `tracemalloc` pass with `record_trace=False` for `O(1)` auxiliary space):
 
-| Case | Verified `x*` (`%` of range) | Days (`D`) | Binary Calls | Binary Avg (`ms`) | Binary `p95` (`ms`) | Binary Solves/s | Linear Calls* | Linear Projected (`ms`)* | Check Speedup |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **1%** | `10,114` (`1.01%`) | `1,001` | **21** | `64.61` | `3.546` | `15.48` | `10,114` | `9,457.81` | **482×** (`99.79%` cut) |
-| **50%** | `500,730` (`50.07%`) | `10` | **21** | `60.28` | `3.541` | `16.59` | `500,730` | `7,676.74` | **23,844×** (`99.996%` cut) |
-| **99%** | `991,396` (`99.14%`) | `10` | **21** | `60.85` | `3.539` | `16.43` | `991,396` | `8,004.24` | **47,209×** (`99.998%` cut) |
+| Case | Verified `x*` (`%` of range) | Days (`D`) | Binary Calls | Binary Avg (`ms`) | Binary `p95` (`ms`) | Solves/s | Aux Space (`KB`) | Exp Calls (`ms`) | Linear Calls* | Linear Projected (`ms`)* | Check / Time Speedup* |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **1%** | `10,114` (`1.01%`) | `1,001` | **21** | `56.50` | `3.0847` | `17.70` | `0.36` | `29` (`40.86`) | `10,114`* | `6,856.63`* | **482× / 121×** |
+| **50%** | `500,730` (`50.07%`) | `10` | **21** | `51.25` | `2.7230` | `19.51` | `0.28` | `39` (`48.67`) | `500,730`* | `6,315.63`* | **23,844× / 123×** |
+| **99%** | `991,396` (`99.14%`) | `10` | **21** | `55.01` | `3.0436` | `18.18` | `0.31` | `41` (`56.36`) | `991,396`* | `6,905.97`* | **47,209× / 126×** |
 
-> \* Linear scan was capped at `5,000` measured probes. Early small-capacity checks fail immediately (`days > 10` exits after few parcels, `p95 ≈ 0.02–0.03 ms`), so the extrapolated `~8 s` at `50%` and `99%` is a **conservative lower bound** — an uncapped full scan would take significantly longer.
+### Empirical `O(M)` Time & `O(1)` Auxiliary Space (`R = 1,000,000`, `x* ≈ 50%`)
+| Parcels (`M`) | Binary Calls | Avg Solve (`ms`) | `p95` Check (`ms`) | Aux Space (`KB`) |
+|---:|---:|---:|---:|---:|
+| `1,000` | `21` | `1.086` | `0.0657` | **`0.28`** |
+| `10,000` | `21` | `10.608` | `0.5933` | **`0.31`** |
+| `50,000` | `21` | `48.910` | `2.5688` | **`0.28`** |
+
+> **Resume Bullet:** Built **ThresholdFit**, a full-stack capacity-planning web app (React, FastAPI, MongoDB) using **binary search on answer** and **exponential search** over a monotonic ordered-manifest simulator, cutting feasibility evaluations from **991,396 to 21** (**99.998% reduction**, **47,209×**) and solve time from **6,906 ms (lower bound) to 55.01 ms** with **0.28–0.36 KB** `O(1)` auxiliary space on a **50,000-parcel, `[1, 1,000,000]`** workload.
+
+> \* Linear scan was capped at `5,000` measured probes. Early small-capacity checks fail immediately (`days > D` exits after few parcels), so extrapolated linear time is a **conservative lower bound**.
+
+## Design Trade-Offs
+- **Binary Search vs. Exponential Search:** Binary Search guarantees a flat `⌈log₂(R)⌉ + 1` ceiling (`21` probes at `1%/50%/99%`). Exponential Search pays `~2 log₂(x* - LO)` when `x*` sits far from `LO = 1` (`29/39/41` probes), **but wins** when tight bounds (`ceil(sum / D)`) place `x*` right near `LO`.
+- **Auxiliary Space (`0.28 KB`) vs. Traced Execution (`~6 KB`):** The feasibility check itself uses `O(1)` extra space; storing the step-by-step UI trace adds `O(log R)` entries (~`6.13 KB` on Sample 1).
+- **MongoDB Atlas M0 vs. Local JSON:** MongoDB adds `$jsonSchema` validation, compound `{ batch_id, seq }` indexing, `$facet` analytics, and live `dbStats` quota tracking at the cost of requiring a DB connection for saved history/batches (`Inline` solving, `Benchmarks`, and `Edge Case Lab` work even offline).
+- **Vercel Serverless `4.5 MB` Limit:** Keeps hosting free and zero-Docker, while very large CSV imports (> `4.5 MB`) belong on local dev.
+
+## Corridor Spacing Exercise Trace (`[0, 2, 5, 9, 14, 20]`, `K = 3`)
+- **Bounds:** `lo = 1`, `hi = pos[-1] - pos[0] = 20` (upper-mid `ceil-mid` loop for maximum feasible spacing).
+- `mid = 10` (`[1, 20]`): place at `0`, next `>= 10` is `14`, no `>= 24` → **FALSE** (`hi = 9`)
+- `mid = 5` (`[1, 9]`): `0, 5, 14` → **TRUE** (`lo = 5`)
+- `mid = 7` (`[5, 9]`): `0, 9, 20` → **TRUE** (`lo = 7`)
+- `mid = 8` (`[7, 9]`): `0, 9, 20` → **TRUE** (`lo = 8`)
+- `mid = 9` (`[8, 9]`): `0, 9, 20` → **TRUE** (`lo = 9`, loop ends!) → **Final `x* = 9`**.
 
 | Scaling Charts | |
 |---|---|
@@ -274,7 +299,7 @@ Interactive OpenAPI tester is served natively at **`/docs`**.
 
 ## Testing & Robustness Verification
 
-Run all **25 automated tests**:
+Run all **26 automated tests** (`21` unit/fuzz pass standalone; `5` MongoDB integration tests run when `mongod`/Atlas is connected):
 ```powershell
 .\backend\.venv\Scripts\python.exe -m pytest -v
 ```
@@ -303,7 +328,7 @@ thresholdfit/
 ├── docs/                    # ARCHITECTURE.md & BENCHMARK_REPORT.md
 ├── requirements.txt         # Lean runtime deps for Vercel serverless API
 ├── vercel.json              # Zero-Docker Vite + FastAPI routing config
-└── pyproject.toml           # Project & pytest config
+└── pytest.ini               # Pytest configuration
 ```
 
 ---
