@@ -19,6 +19,15 @@ from .schemas import CompareRunsRequest
 router = APIRouter(prefix="/api/runs", tags=["Runs"])
 
 
+def _csv_safe(val):
+    if val is None:
+        return ""
+    s = str(val)
+    if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + s
+    return s
+
+
 @router.get("")
 def api_list_runs(
     limit: int = Query(default=50, ge=1, le=200),
@@ -81,6 +90,8 @@ def api_compare_runs(req: CompareRunsRequest) -> dict:
                 "compute_ms": run.get("compute_ms"),
                 "db_load_ms": run.get("db_load_ms"),
                 "p95_check_ms": run.get("p95_check_ms"),
+                "solves_per_sec": run.get("solves_per_sec"),
+                "peak_mem_kb": run.get("peak_mem_kb"),
                 "utilization_pct": run.get("utilization_pct"),
                 "total_slack": run.get("total_slack"),
                 "check_delta_pct": check_delta_pct,
@@ -134,12 +145,12 @@ def api_export_run(run_id: str, format: Literal["json", "csv"] = Query(default="
 
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(["section", "step_or_day", "lo_or_load", "hi_or_capacity", "mid_or_slack", "feasible_or_util_pct", "check_ms_or_parcels", "detail"])
-    writer.writerow(["summary", doc.get("run_id"), doc.get("lo"), doc.get("hi"), doc.get("optimal_capacity"), doc.get("status"), doc.get("total_solve_ms"), doc.get("reason", "")])
+    writer.writerow(["section", "step_or_day", "lo_or_load", "hi_or_capacity", "mid_or_slack", "feasible_or_util_pct", "check_ms_or_parcels", "peak_mem_kb", "detail"])
+    writer.writerow(["summary", _csv_safe(doc.get("run_id")), doc.get("lo"), doc.get("hi"), doc.get("optimal_capacity"), _csv_safe(doc.get("status")), doc.get("total_solve_ms"), doc.get("peak_mem_kb"), _csv_safe(doc.get("reason", ""))])
     for step in doc.get("trace") or []:
-        writer.writerow(["trace", step.get("step"), step.get("lo"), step.get("hi"), step.get("mid"), step.get("feasible"), step.get("check_ms"), step.get("detail", "")])
+        writer.writerow(["trace", step.get("step"), step.get("lo"), step.get("hi"), step.get("mid"), step.get("feasible"), step.get("check_ms"), "", _csv_safe(step.get("detail", ""))])
     for day in (doc.get("day_plan") or {}).get("days") or []:
-        writer.writerow(["day_plan", day.get("day"), day.get("load"), day.get("capacity"), day.get("slack"), day.get("utilization_pct"), day.get("parcel_count"), ""])
+        writer.writerow(["day_plan", day.get("day"), day.get("load"), day.get("capacity"), day.get("slack"), day.get("utilization_pct"), day.get("parcel_count"), "", ""])
 
     return Response(
         content=buf.getvalue(),

@@ -12,7 +12,7 @@ from pymongo.errors import PyMongoError
 
 from backend.algo.generator import generate_target_percentile_dataset
 from backend.algo.manifest import manifest_feasible_fast
-from backend.algo.solver import binary_search_min, linear_scan_min
+from backend.algo.solver import binary_search_min, exponential_search_min, linear_scan_min
 from backend.db.config import PROJECT_ROOT
 from backend.db.connection import get_db
 from backend.db.repositories import get_latest_benchmark
@@ -75,25 +75,36 @@ def api_run_live_benchmark(req: LiveBenchmarkRequest) -> dict:
         w = ds["weights"]
         d = ds["days"]
         fn = lambda cap, _w=w, _d=d: manifest_feasible_fast(_w, _d, cap)
+        search_hi = req.range_hi if fn(req.range_hi) else sum(w)
 
         # Warmup
-        binary_search_min(1, req.range_hi, fn, record_trace=False)
+        warm = binary_search_min(1, search_hi, fn, record_trace=False)
 
-        b_times, b_p95s, b_calls_list = [], [], []
+        b_times, b_p95s, b_calls_list, b_mems = [], [], [], []
+        e_times, e_p95s, e_calls_list, e_mems = [], [], [], []
         l_times, l_p95s, l_calls_list = [], [], []
         l_capped = False
         l_est_probes = None
         l_est_ms = None
 
-        for _ in range(req.runs_per_case):
-            b = binary_search_min(1, req.range_hi, fn, record_trace=False)
+        for i_run in range(req.runs_per_case):
+            b = binary_search_min(1, search_hi, fn, record_trace=False, measure_memory=(i_run == 0))
             b_times.append(b.total_solve_ms)
             b_p95s.append(b.p95_check_ms)
             b_calls_list.append(b.feasible_calls)
+            if b.peak_mem_kb is not None:
+                b_mems.append(b.peak_mem_kb)
+
+            ex = exponential_search_min(1, search_hi, fn, record_trace=False, measure_memory=(i_run == 0))
+            e_times.append(ex.total_solve_ms)
+            e_p95s.append(ex.p95_check_ms)
+            e_calls_list.append(ex.feasible_calls)
+            if ex.peak_mem_kb is not None:
+                e_mems.append(ex.peak_mem_kb)
 
             l = linear_scan_min(
                 1,
-                req.range_hi,
+                search_hi,
                 fn,
                 max_probes=req.max_linear_probes,
                 record_trace=False,
@@ -108,6 +119,7 @@ def api_run_live_benchmark(req: LiveBenchmarkRequest) -> dict:
                 l_est_ms = l.extrapolated_ms
 
         b_avg_ms = sum(b_times) / len(b_times)
+        e_avg_ms = sum(e_times) / len(e_times)
         l_avg_ms = sum(l_times) / len(l_times)
         eff_l_calls = l_est_probes if (l_capped and l_est_probes) else (sum(l_calls_list) / len(l_calls_list))
         eff_b_calls = sum(b_calls_list) / len(b_calls_list)
@@ -115,8 +127,9 @@ def api_run_live_benchmark(req: LiveBenchmarkRequest) -> dict:
             {
                 "label": f"{int(round(pct * 100))}%",
                 "target_pct": pct,
-                "actual_x": ds["actual_x"],
-                "actual_pct": ds["actual_pct"],
+                "actual_x": warm.optimal,
+                "actual_pct": round((warm.optimal - 1) / max(1, search_hi - 1), 5) if warm.optimal is not None else None,
+                "search_hi_used": search_hi,
                 "days": d,
                 "binary": {
                     "avg_calls": round(eff_b_calls, 2),
@@ -124,6 +137,15 @@ def api_run_live_benchmark(req: LiveBenchmarkRequest) -> dict:
                     "median_solve_ms": round(statistics.median(b_times), 3),
                     "avg_p95_ms": round(sum(b_p95s) / len(b_p95s), 4),
                     "solves_per_sec": round(1000.0 / b_avg_ms, 2) if b_avg_ms > 0 else 0.0,
+                    "peak_mem_kb": round(max(b_mems), 2) if b_mems else None,
+                },
+                "exponential": {
+                    "avg_calls": round(sum(e_calls_list) / len(e_calls_list), 2),
+                    "avg_solve_ms": round(e_avg_ms, 3),
+                    "median_solve_ms": round(statistics.median(e_times), 3),
+                    "avg_p95_ms": round(sum(e_p95s) / len(e_p95s), 4),
+                    "solves_per_sec": round(1000.0 / e_avg_ms, 2) if e_avg_ms > 0 else 0.0,
+                    "peak_mem_kb": round(max(e_mems), 2) if e_mems else None,
                 },
                 "linear": {
                     "capped": l_capped,

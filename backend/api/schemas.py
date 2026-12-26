@@ -17,7 +17,7 @@ class OptimizeRequest(BaseModel):
     compare_linear: bool = True
     max_linear_probes: int | None = Field(default=None, ge=1, le=50_000)
     persist: bool = True
-    measure_memory: bool = False
+    measure_memory: bool = True
     include_sensitivity: bool = True
     label: str | None = None
 
@@ -40,6 +40,7 @@ class MultiScenarioRequest(BaseModel):
     weights: list[int] | None = None
     days_list: list[int] = Field(..., min_length=1, max_length=10)
     compare_linear: bool = False
+    measure_memory: bool = True
     persist: bool = True
 
 

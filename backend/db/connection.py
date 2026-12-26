@@ -81,12 +81,29 @@ def check_health(db_name: str | None = None) -> dict[str, Any]:
             "optimization_runs": db["optimization_runs"].estimated_document_count(),
             "benchmark_runs": db["benchmark_runs"].estimated_document_count(),
         }
+        storage = None
+        try:
+            st = db.command("dbStats", scale=1024)
+            data_kb = float(st.get("dataSize", 0.0))
+            storage_kb = float(st.get("storageSize", 0.0))
+            index_kb = float(st.get("indexSize", 0.0))
+            storage = {
+                "data_kb": round(data_kb, 1),
+                "storage_kb": round(storage_kb, 1),
+                "index_kb": round(index_kb, 1),
+                "total_kb": round(storage_kb + index_kb, 1),
+                "quota_mb": 512,
+                "quota_pct": round(((storage_kb + index_kb) / (512 * 1024)) * 100.0, 3),
+            }
+        except PyMongoError:
+            storage = None
         return {
             "connected": True,
             "ping_ms": ping_ms,
             "db_name": name,
             "target": _safe_host_label(settings.mongodb_uri),
             "collections": counts,
+            "storage": storage,
             "error": None,
         }
     except PyMongoError as exc:

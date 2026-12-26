@@ -49,10 +49,11 @@ app = FastAPI(
 )
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
+_cors_origins = list(settings.cors_origins) or ["*"]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=list(settings.cors_origins) or ["*"],
-    allow_credentials=True,
+    allow_origins=_cors_origins,
+    allow_credentials=("*" not in _cors_origins),
     allow_methods=["*"],
     allow_headers=["*"],
 )
