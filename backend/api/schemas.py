@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 
 
 class OptimizeRequest(BaseModel):
     batch_id: str | None = None
-    weights: list[int] | None = None
+    weights: list[StrictInt] | None = None
     days: int = Field(default=3, ge=1)
     lo: int | None = Field(default=None, ge=0)
     hi: int | None = Field(default=None, ge=0)
@@ -24,20 +24,20 @@ class OptimizeRequest(BaseModel):
 
 class WhatIfRequest(BaseModel):
     batch_id: str | None = None
-    weights: list[int] | None = None
+    weights: list[StrictInt] | None = None
     days: int = Field(default=3, ge=1)
     capacity: int = Field(..., ge=0)
 
 
 class SensitivityRequest(BaseModel):
     batch_id: str | None = None
-    weights: list[int] | None = None
+    weights: list[StrictInt] | None = None
     max_d: int = Field(default=12, ge=1, le=30)
 
 
 class MultiScenarioRequest(BaseModel):
     batch_id: str | None = None
-    weights: list[int] | None = None
+    weights: list[StrictInt] | None = None
     days_list: list[int] = Field(..., min_length=1, max_length=10)
     compare_linear: bool = False
     measure_memory: bool = True
@@ -46,7 +46,7 @@ class MultiScenarioRequest(BaseModel):
 
 class CreateBatchRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
-    weights: list[int] = Field(..., min_length=0)
+    weights: list[StrictInt] = Field(..., min_length=0)
     default_days: int = Field(default=3, ge=1)
     description: str = ""
     distribution: str = "manual"

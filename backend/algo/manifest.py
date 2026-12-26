@@ -535,7 +535,12 @@ def solve_manifest(
 
 def compute_sensitivity(weights: list[int], max_d: int = 15) -> list[dict[str, Any]]:
     """Compute optimal capacity x* across D = 1..max_d for the trade-off curve."""
-    if not weights or sum(weights) == 0:
+    if not weights:
+        return []
+    for idx, w in enumerate(weights):
+        if not _is_strict_int(w) or w < 0:
+            raise ValueError(f"Invalid weight at index {idx}: {w!r}. Must be a non-negative integer.")
+    if sum(weights) == 0:
         return []
     upper_d = max(1, min(max_d, len(weights)))
     points: list[dict[str, Any]] = []

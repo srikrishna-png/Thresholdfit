@@ -927,7 +927,7 @@ def build_efficiency_comparison(binary_res: SolveResult, linear_res: SolveResult
     check_speedup = (l_calls / b_calls) if b_calls > 0 else 0.0
     time_speedup = (l_ms / b_ms) if b_ms > 0 else 0.0
     exact_match = (
-        binary_res.status == linear_res.status == "OPTIMAL"
+        binary_res.status == linear_res.status
         and binary_res.optimal == linear_res.optimal
     ) or (linear_res.status == "CAPPED")
 

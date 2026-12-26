@@ -299,7 +299,7 @@ Interactive OpenAPI tester is served natively at **`/docs`**.
 
 ## Testing & Robustness Verification
 
-Run all **26 automated tests** (`21` unit/fuzz pass standalone; `5` MongoDB integration tests run when `mongod`/Atlas is connected):
+Run all **29 automated tests** (`24` unit/fuzz/API-guard pass standalone; `5` MongoDB integration tests run when `mongod`/Atlas is connected):
 ```powershell
 .\backend\.venv\Scripts\python.exe -m pytest -v
 ```

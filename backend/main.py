@@ -6,10 +6,12 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.api import (
@@ -49,6 +51,21 @@ app = FastAPI(
 )
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
+
+
+def _scrub_nonfinite(obj):
+    if isinstance(obj, float) and (obj != obj or obj in (float("inf"), float("-inf"))):
+        return str(obj)
+    if isinstance(obj, list):
+        return [_scrub_nonfinite(x) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _scrub_nonfinite(v) for k, v in obj.items()}
+    return obj
+
+
+@app.exception_handler(RequestValidationError)
+async def safe_validation_handler(_request, exc: RequestValidationError):
+    return JSONResponse(status_code=422, content={"detail": _scrub_nonfinite(jsonable_encoder(exc.errors()))})
 _cors_origins = list(settings.cors_origins) or ["*"]
 app.add_middleware(
     CORSMiddleware,
@@ -73,10 +90,11 @@ if (DIST_DIR / "assets").is_dir():
 
 @app.get("/{full_path:path}", include_in_schema=False)
 def serve_spa(full_path: str):
-    if full_path.startswith("api/") or full_path in ("docs", "redoc", "openapi.json"):
-        return {"detail": "Not found"}
-    target = DIST_DIR / full_path
-    if full_path and target.is_file():
+    if full_path.startswith("api/") or full_path == "api" or full_path in ("docs", "redoc", "openapi.json"):
+        raise HTTPException(status_code=404, detail="Not found")
+    dist_root = DIST_DIR.resolve()
+    target = (DIST_DIR / full_path).resolve()
+    if full_path and target.is_relative_to(dist_root) and target.is_file():
         return FileResponse(target)
     index_file = DIST_DIR / "index.html"
     if index_file.is_file():

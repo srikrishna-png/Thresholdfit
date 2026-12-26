@@ -101,10 +101,16 @@ export default function CargoPlannerTab({ lastResult, darkMode, onNavigate }) {
   const [sensPoints, setSensPoints] = useState([]);
 
   useEffect(() => {
-    if (lastResult?.optimal != null) {
+    if (!lastResult) return;
+    if (lastResult.optimal != null) {
       setCapacity(lastResult.optimal);
-      setPlan(lastResult.day_plan);
+    } else if (lastResult.bounds?.used_hi != null) {
+      setCapacity(lastResult.bounds.used_hi);
     }
+    setPlan(lastResult.day_plan || null);
+    setZoneFilter('ALL');
+    setSelectedDay(null);
+    setSearch('');
   }, [lastResult]);
 
   // Build flat ordered parcel list when small enough for instant 60 FPS client-side What-If drags!

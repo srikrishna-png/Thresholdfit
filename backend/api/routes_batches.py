@@ -202,7 +202,8 @@ def api_generate_batch(req: GenerateBatchRequest) -> dict:
         ]
         default_days = ds["days"]
         pct_lbl = int(round(req.target_pct * 100))
-        batch_name = req.name or f"Target {pct_lbl}% ({req.count:,}, x*={ds['actual_x']:,})"
+        x_lbl = f"x*={ds['actual_x']:,}" if ds["actual_x"] is not None else "x*>HI"
+        batch_name = req.name or f"Target {pct_lbl}% ({req.count:,}, {x_lbl})"
         meta_extra = {
             "target_pct": req.target_pct,
             "target_x": ds["target_x"],

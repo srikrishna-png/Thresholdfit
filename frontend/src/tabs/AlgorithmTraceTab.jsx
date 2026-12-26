@@ -367,7 +367,13 @@ export default function AlgorithmTraceTab({ lastResult, onNavigate }) {
             <div>
               <h2 className="text-base font-bold flex items-center gap-2">
                 <Trophy className="w-5 h-5 text-amber-500" />
-                Algorithm Race Arena: Binary Search vs. Linear Scan
+                Algorithm Race Arena:{' '}
+                {lastResult.result.algo === 'exponential_search'
+                  ? 'Exponential + Binary'
+                  : lastResult.result.algo === 'linear_scan'
+                    ? 'Linear Scan'
+                    : 'Binary Search'}{' '}
+                vs. Linear Scan
               </h2>
               <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
                 Hit <strong>Play</strong> above to watch synchronized probe progress on range [{fmtNum(globalLo)}, {fmtNum(globalHi)}].
@@ -375,7 +381,9 @@ export default function AlgorithmTraceTab({ lastResult, onNavigate }) {
             </div>
             {comp && (
               <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-500">
-                Winner: Binary Search ({comp.check_speedup_x}× fewer checks)
+                Winner:{' '}
+                {lastResult.result.algo === 'exponential_search' ? 'Exponential + Binary' : 'Binary Search'}{' '}
+                ({comp.check_speedup_x}× fewer checks)
               </span>
             )}
           </div>

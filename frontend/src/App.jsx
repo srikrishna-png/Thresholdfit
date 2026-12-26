@@ -1,9 +1,42 @@
-import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import React, { Component, Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import { api } from './api/client.js';
 import Sidebar from './components/Sidebar.jsx';
 import TopBar from './components/TopBar.jsx';
 import OptimizerTab from './tabs/OptimizerTab.jsx';
+
+class TabErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+  componentDidUpdate(prev) {
+    if (prev.resetKey !== this.props.resetKey && this.state.error) {
+      this.setState({ error: null });
+    }
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="tf-card p-6 border border-rose-500/40 space-y-3 text-xs">
+          <div className="font-bold text-sm text-rose-500 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4" /> This view encountered a runtime error
+          </div>
+          <pre className="tf-subtle p-3 rounded-xl font-mono-code whitespace-pre-wrap">
+            {String(this.state.error?.message || this.state.error)}
+          </pre>
+          <button onClick={() => this.setState({ error: null })} className="tf-btn-primary">
+            Retry
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 // Lazy-load secondary tabs so the initial JS bundle stays lean and loads faster.
 const CargoPlannerTab = lazy(() => import('./tabs/CargoPlannerTab.jsx'));
@@ -187,7 +220,8 @@ export default function App() {
               </div>
             )}
 
-            <Suspense fallback={<TabLoader />}>
+            <TabErrorBoundary resetKey={activeTab}>
+              <Suspense fallback={<TabLoader />}>
               {activeTab === 'optimizer' && (
                 <OptimizerTab
                   batches={batches}
@@ -245,7 +279,8 @@ export default function App() {
                 />
               )}
               {activeTab === 'docs' && <DocsApiTab />}
-            </Suspense>
+              </Suspense>
+            </TabErrorBoundary>
           </div>
         </main>
       </div>

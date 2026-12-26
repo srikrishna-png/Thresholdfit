@@ -75,3 +75,41 @@ def test_day_plan_and_proof_integrity():
     assert plan["feasible"] is True
     assert sum(day["load"] for day in plan["days"]) == sum(weights)
     assert max(day["load"] for day in plan["days"]) <= x
+
+
+def test_sensitivity_rejects_invalid_weights():
+    import pytest
+
+    with pytest.raises(ValueError):
+        compute_sensitivity(["bad"], 5)  # type: ignore[list-item]
+    with pytest.raises(ValueError):
+        compute_sensitivity([True, 10], 5)  # type: ignore[list-item]
+
+
+def test_infeasible_comparison_exact_match_true():
+    res = solve_manifest([10, 90], 2, lo_override=1, hi_override=50, compare_linear=True, max_linear_probes=100)
+    assert res["status"] == "INFEASIBLE"
+    assert res["linear_result"]["status"] == "INFEASIBLE"
+    assert res["comparison"]["exact_match"] is True
+
+
+def test_api_strict_bool_404_and_target_percentile_no_crash():
+    from fastapi.testclient import TestClient
+    from backend.main import app
+
+    client = TestClient(app)
+    # StrictInt rejects bool weights at API boundary (was silently coerced True -> 1!)
+    assert client.post("/api/optimize", json={"weights": [True, 10], "days": 2}).status_code == 422
+    assert client.post("/api/what-if", json={"weights": [True, 10], "days": 2, "capacity": 5}).status_code == 422
+    # Raw NaN/Infinity JSON must return 422 (not 500 JSON encoding crash!)
+    assert client.post("/api/optimize", content='{"weights":[NaN,10],"days":2}', headers={"Content-Type": "application/json"}).status_code == 422
+    assert client.post("/api/optimize", content='{"weights":[Infinity,10],"days":2}', headers={"Content-Type": "application/json"}).status_code == 422
+    # Unknown /api/* returns HTTP 404 (not 200!)
+    assert client.get("/api/does-not-exist").status_code == 404
+    assert client.get("/api").status_code == 404
+    # target_percentile 99% on narrow range_hi never crashes with NoneType.__format__
+    r = client.post(
+        "/api/batches/generate",
+        json={"count": 2000, "distribution": "target_percentile", "target_pct": 0.99, "range_hi": 10000, "seed": 42, "save": False},
+    )
+    assert r.status_code == 200
