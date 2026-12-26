@@ -201,6 +201,55 @@ def load_batch_weights_and_bounds(
     return ser_batch, weights, meta_list, agg_stats, db_load_ms
 
 
+def update_batch_with_parcels(
+    db: Database,
+    batch_id: str,
+    *,
+    name: str,
+    parcels: list[dict[str, Any]],
+    default_days: int = 3,
+    description: str = "",
+    distribution: str = "manual",
+) -> dict[str, Any] | None:
+    ensure_schema(db)
+    existing = db["batches"].find_one({"batch_id": batch_id}, {"_id": 0})
+    if existing is None:
+        return None
+    weights = [int(p["weight"]) for p in parcels]
+    count = len(weights)
+    new_version = int(existing.get("version", 1)) + 1
+    updated = {
+        **existing,
+        "name": name,
+        "distribution": distribution,
+        "description": description,
+        "default_days": max(1, int(default_days)),
+        "parcel_count": count,
+        "min_weight": min(weights) if count else 0,
+        "max_weight": max(weights) if count else 0,
+        "total_weight": sum(weights),
+        "version": new_version,
+    }
+    db["batches"].replace_one({"batch_id": batch_id}, updated, upsert=False)
+    db["parcels"].delete_many({"batch_id": batch_id})
+    if count > 0:
+        for start in range(0, count, INSERT_CHUNK_SIZE):
+            chunk = [
+                {
+                    "batch_id": batch_id,
+                    "seq": start + offset,
+                    "parcel_id": str(p.get("parcel_id") or f"PRC-{start + offset + 1:05d}"),
+                    "weight": int(p["weight"]),
+                    "zone": str(p.get("zone") or "General"),
+                    "priority": str(p.get("priority") or "Standard"),
+                }
+                for offset, p in enumerate(parcels[start : start + INSERT_CHUNK_SIZE])
+            ]
+            db["parcels"].insert_many(chunk, ordered=True)
+    _cache_invalidate(db.name, batch_id)
+    return _serialize_doc(updated) or {}
+
+
 def delete_batch(db: Database, batch_id: str) -> bool:
     ensure_schema(db)
     res = db["batches"].delete_one({"batch_id": batch_id})
@@ -295,6 +344,7 @@ def get_analytics(db: Database, range_key: str = "all") -> dict[str, Any]:
                                     "avg_checks": {"$avg": "$feasible_calls"},
                                     "avg_solve_ms": {"$avg": "$total_solve_ms"},
                                     "avg_p95_ms": {"$avg": "$p95_check_ms"},
+                                    "avg_peak_mem_kb": {"$avg": "$peak_mem_kb"},
                                     "avg_utilization_pct": {"$avg": "$utilization_pct"},
                                     "avg_check_reduction_pct": {"$avg": "$check_reduction_pct"},
                                     "max_parcel_count": {"$max": "$parcel_count"},
@@ -362,6 +412,7 @@ def get_analytics(db: Database, range_key: str = "all") -> dict[str, Any]:
             "avg_checks": round(float(summary.get("avg_checks") or 0.0), 2),
             "avg_solve_ms": round(float(summary.get("avg_solve_ms") or 0.0), 3),
             "avg_p95_ms": round(float(summary.get("avg_p95_ms") or 0.0), 4),
+            "avg_peak_mem_kb": round(float(summary["avg_peak_mem_kb"]), 2) if summary.get("avg_peak_mem_kb") is not None else None,
             "avg_utilization_pct": round(float(summary.get("avg_utilization_pct") or 0.0), 2),
             "avg_check_reduction_pct": round(float(summary.get("avg_check_reduction_pct") or 0.0), 2),
             "max_parcel_count": int(summary.get("max_parcel_count") or 0),

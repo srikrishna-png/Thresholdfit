@@ -6,13 +6,41 @@ from fastapi import APIRouter, HTTPException, Response
 from pymongo.errors import PyMongoError
 
 from backend.algo.manifest import build_day_plan, compute_sensitivity, solve_manifest
+from backend.db import memory_store
 from backend.db.config import settings
-from backend.db.connection import get_db
+from backend.db.connection import try_get_db
 from backend.db.repositories import load_batch_weights_and_bounds, save_run
 
 from .schemas import MultiScenarioRequest, OptimizeRequest, SensitivityRequest, WhatIfRequest
 
 router = APIRouter(prefix="/api", tags=["Optimize"])
+
+
+def _ordered_vs_sorted(weights: list[int], days: int, ordered_optimal: int | None) -> dict | None:
+    """Compare strict FIFO order against illegally sorting parcels (educational trap check)."""
+    if not weights or len(weights) > 2_000 or days <= 0 or ordered_optimal is None:
+        return None
+    asc = sorted(weights)
+    desc = asc[::-1]
+    r_asc = solve_manifest(asc, days, compare_linear=False, measure_memory=False, record_trace=False)
+    r_desc = solve_manifest(desc, days, compare_linear=False, measure_memory=False, record_trace=False)
+    best_illegal = min(
+        [x for x in (r_asc.get("optimal"), r_desc.get("optimal")) if x is not None],
+        default=None,
+    )
+    diff = (ordered_optimal - best_illegal) if best_illegal is not None else 0
+    return {
+        "ordered_capacity": ordered_optimal,
+        "sorted_asc_capacity": r_asc.get("optimal"),
+        "sorted_desc_capacity": r_desc.get("optimal"),
+        "illegal_savings": max(0, diff),
+        "order_matters": diff > 0,
+        "note": (
+            f"Sorting parcels would wrongly suggest {best_illegal} ({diff} lower), violating manifest order!"
+            if diff > 0
+            else "Sorting happens to match ordered loading on this manifest."
+        ),
+    }
 
 
 def _resolve_weights(
@@ -22,13 +50,19 @@ def _resolve_weights(
     include_meta: bool = True,
 ) -> tuple[dict | None, list[int], list[dict] | None, dict, float]:
     if batch_id:
-        try:
-            db = get_db()
-            batch, weights, meta, agg_stats, db_ms = load_batch_weights_and_bounds(
-                db, batch_id, include_meta=include_meta
-            )
-        except PyMongoError as exc:
-            raise HTTPException(status_code=503, detail=f"MongoDB unavailable: {exc}") from exc
+        db = try_get_db()
+        if db is not None:
+            try:
+                batch, weights, meta, agg_stats, db_ms = load_batch_weights_and_bounds(
+                    db, batch_id, include_meta=include_meta
+                )
+                if batch is not None:
+                    return batch, weights, meta, agg_stats, db_ms
+            except PyMongoError:
+                pass
+        batch, weights, meta, agg_stats, db_ms = memory_store.load_batch_weights_and_bounds(
+            batch_id, include_meta=include_meta
+        )
         if batch is None:
             raise HTTPException(status_code=404, detail=f"Batch '{batch_id}' not found.")
         return batch, weights, meta, agg_stats, db_ms
@@ -76,6 +110,7 @@ def optimize(req: OptimizeRequest, response: Response) -> dict:
         out["slider_weights"] = weights
 
     out["sensitivity_points"] = sens_points
+    out["sorted_compare"] = _ordered_vs_sorted(weights, req.days, out.get("optimal"))
     out["db_load_ms"] = db_ms
     out["compute_ms"] = res["total_solve_ms"]
     out["total_end_to_end_ms"] = total_ms
@@ -90,49 +125,57 @@ def optimize(req: OptimizeRequest, response: Response) -> dict:
         persisted_day_plan = {k: v for k, v in persisted_day_plan.items() if k != "days"}
 
     if req.persist:
-        try:
-            db = get_db()
-            saved = save_run(
-                db,
-                {
-                    "engine": "manifest",
-                    "batch_id": batch["batch_id"] if batch else None,
-                    "batch_name": req.label or (batch["name"] if batch else f"Inline ({len(weights)} parcels)"),
-                    "batch_version": batch["version"] if batch else 1,
-                    "parcel_count": len(weights),
-                    "days_limit": req.days,
-                    "algorithm": res["algo"],
-                    "status": out["status"],
-                    "lo": out["bounds"]["used_lo"],
-                    "hi": out["bounds"]["used_hi"],
-                    "optimal_capacity": out["optimal"],
-                    "feasible_calls": res["feasible_calls"],
-                    "linear_calls": comp["linear_calls"] if comp else None,
-                    "check_reduction_pct": comp["check_reduction_pct"] if comp else None,
-                    "check_speedup_x": comp["check_speedup_x"] if comp else None,
-                    "db_load_ms": db_ms,
-                    "compute_ms": res["total_solve_ms"],
-                    "total_solve_ms": total_ms,
-                    "p95_check_ms": res["p95_check_ms"],
-                    "solves_per_sec": res["solves_per_sec"],
-                    "peak_mem_kb": res.get("peak_mem_kb"),
-                    "utilization_pct": out["day_plan"]["utilization_pct"] if out.get("day_plan") else 0.0,
-                    "total_slack": out["day_plan"]["total_slack"] if out.get("day_plan") else 0,
-                    "proof": out.get("proof"),
-                    "comparison": comp,
-                    "trace": res["trace"],
-                    "linear_trace": out["linear_result"]["trace"][:200] if out.get("linear_result") else None,
-                    "monotonicity": out.get("monotonicity"),
-                    "day_plan": persisted_day_plan,
-                    "bounds": out.get("bounds"),
-                    "theoretical_max_probes": out.get("theoretical_max_probes"),
-                    "reason": out.get("reason", ""),
-                },
-            )
+        run_doc = {
+            "engine": "manifest",
+            "batch_id": batch["batch_id"] if batch else None,
+            "batch_name": req.label or (batch["name"] if batch else f"Inline ({len(weights)} parcels)"),
+            "batch_version": batch["version"] if batch else 1,
+            "parcel_count": len(weights),
+            "days_limit": req.days,
+            "algorithm": res["algo"],
+            "status": out["status"],
+            "lo": out["bounds"]["used_lo"],
+            "hi": out["bounds"]["used_hi"],
+            "optimal_capacity": out["optimal"],
+            "feasible_calls": res["feasible_calls"],
+            "linear_calls": comp["linear_calls"] if comp else None,
+            "check_reduction_pct": comp["check_reduction_pct"] if comp else None,
+            "check_speedup_x": comp["check_speedup_x"] if comp else None,
+            "db_load_ms": db_ms,
+            "compute_ms": res["total_solve_ms"],
+            "total_solve_ms": total_ms,
+            "p95_check_ms": res["p95_check_ms"],
+            "min_check_ms": res.get("min_check_ms", 0.0),
+            "max_check_ms": res.get("max_check_ms", 0.0),
+            "avg_check_ms": res.get("avg_check_ms", 0.0),
+            "solves_per_sec": res["solves_per_sec"],
+            "peak_mem_kb": res.get("peak_mem_kb"),
+            "utilization_pct": out["day_plan"]["utilization_pct"] if out.get("day_plan") else 0.0,
+            "total_slack": out["day_plan"]["total_slack"] if out.get("day_plan") else 0,
+            "proof": out.get("proof"),
+            "comparison": comp,
+            "trace": res["trace"],
+            "linear_trace": out["linear_result"]["trace"][:200] if out.get("linear_result") else None,
+            "monotonicity": out.get("monotonicity"),
+            "day_plan": persisted_day_plan,
+            "bounds": out.get("bounds"),
+            "theoretical_max_probes": out.get("theoretical_max_probes"),
+            "reason": out.get("reason", ""),
+        }
+        db = try_get_db()
+        if db is not None:
+            try:
+                saved = save_run(db, run_doc)
+                out["run_id"] = saved["run_id"]
+                out["persisted"] = True
+                out["storage_mode"] = "mongo"
+            except PyMongoError:
+                db = None
+        if db is None:
+            saved = memory_store.save_run(run_doc)
             out["run_id"] = saved["run_id"]
             out["persisted"] = True
-        except PyMongoError as exc:
-            out["persist_warning"] = f"Solved successfully, but could not save to MongoDB: {exc}"
+            out["storage_mode"] = "memory"
 
     response.headers["Server-Timing"] = f"db;dur={db_ms:.2f}, algo;dur={res['total_solve_ms']:.3f}"
     return out
@@ -161,9 +204,11 @@ def sensitivity(req: SensitivityRequest) -> dict:
 
 
 @router.post("/scenarios/batch")
-def run_multi_scenario(req: MultiScenarioRequest) -> dict:
+def run_multi_scenario(req: MultiScenarioRequest, response: Response) -> dict:
     batch, weights, meta, _, db_ms = _resolve_weights(req.batch_id, req.weights, include_meta=True)
+    total_algo_ms = 0.0
     scenarios: list[dict] = []
+    db = try_get_db() if req.persist else None
     for d in req.days_list:
         if d <= 0:
             raise HTTPException(status_code=400, detail=f"Invalid days value: {d}. Must be >= 1.")
@@ -177,47 +222,54 @@ def run_multi_scenario(req: MultiScenarioRequest) -> dict:
             record_trace=False,
         )
         res = out["result"]
+        total_algo_ms += res["total_solve_ms"] if res else 0.0
         comp = out.get("comparison")
         run_id = None
         if req.persist and res:
-            try:
-                saved = save_run(
-                    get_db(),
-                    {
-                        "engine": "manifest",
-                        "batch_id": batch["batch_id"] if batch else None,
-                        "batch_name": f"{batch['name'] if batch else 'Inline'} (D={d})",
-                        "batch_version": batch["version"] if batch else 1,
-                        "parcel_count": len(weights),
-                        "days_limit": d,
-                        "algorithm": res["algo"],
-                        "status": out["status"],
-                        "lo": out["bounds"]["used_lo"],
-                        "hi": out["bounds"]["used_hi"],
-                        "optimal_capacity": out["optimal"],
-                        "feasible_calls": res["feasible_calls"],
-                        "linear_calls": comp["linear_calls"] if comp else None,
-                        "check_reduction_pct": comp["check_reduction_pct"] if comp else None,
-                        "check_speedup_x": comp["check_speedup_x"] if comp else None,
-                        "db_load_ms": db_ms,
-                        "compute_ms": res["total_solve_ms"],
-                        "total_solve_ms": round(db_ms + res["total_solve_ms"], 4),
-                        "p95_check_ms": res["p95_check_ms"],
-                        "solves_per_sec": res["solves_per_sec"],
-                        "peak_mem_kb": res.get("peak_mem_kb"),
-                        "utilization_pct": out["day_plan"]["utilization_pct"] if out.get("day_plan") else 0.0,
-                        "total_slack": out["day_plan"]["total_slack"] if out.get("day_plan") else 0,
-                        "proof": out.get("proof"),
-                        "comparison": comp,
-                        "trace": [],
-                        "bounds": out.get("bounds"),
-                        "theoretical_max_probes": out.get("theoretical_max_probes"),
-                        "reason": out.get("reason", ""),
-                    },
-                )
-                run_id = saved["run_id"]
-            except PyMongoError:
-                pass
+            run_doc = {
+                "engine": "manifest",
+                "batch_id": batch["batch_id"] if batch else None,
+                "batch_name": f"{batch['name'] if batch else 'Inline'} (D={d})",
+                "batch_version": batch["version"] if batch else 1,
+                "parcel_count": len(weights),
+                "days_limit": d,
+                "algorithm": res["algo"],
+                "status": out["status"],
+                "lo": out["bounds"]["used_lo"],
+                "hi": out["bounds"]["used_hi"],
+                "optimal_capacity": out["optimal"],
+                "feasible_calls": res["feasible_calls"],
+                "linear_calls": comp["linear_calls"] if comp else None,
+                "check_reduction_pct": comp["check_reduction_pct"] if comp else None,
+                "check_speedup_x": comp["check_speedup_x"] if comp else None,
+                "db_load_ms": db_ms,
+                "compute_ms": res["total_solve_ms"],
+                "total_solve_ms": round(db_ms + res["total_solve_ms"], 4),
+                "p95_check_ms": res["p95_check_ms"],
+                "min_check_ms": res.get("min_check_ms", 0.0),
+                "max_check_ms": res.get("max_check_ms", 0.0),
+                "avg_check_ms": res.get("avg_check_ms", 0.0),
+                "solves_per_sec": res["solves_per_sec"],
+                "peak_mem_kb": res.get("peak_mem_kb"),
+                "utilization_pct": out["day_plan"]["utilization_pct"] if out.get("day_plan") else 0.0,
+                "total_slack": out["day_plan"]["total_slack"] if out.get("day_plan") else 0,
+                "proof": out.get("proof"),
+                "comparison": comp,
+                "trace": [],
+                "bounds": out.get("bounds"),
+                "theoretical_max_probes": out.get("theoretical_max_probes"),
+                "reason": out.get("reason", ""),
+            }
+            saved_mongo = False
+            if db is not None:
+                try:
+                    saved = save_run(db, run_doc)
+                    run_id = saved["run_id"]
+                    saved_mongo = True
+                except PyMongoError:
+                    db = None
+            if not saved_mongo:
+                run_id = memory_store.save_run(run_doc)["run_id"]
         scenarios.append(
             {
                 "run_id": run_id,
@@ -234,6 +286,7 @@ def run_multi_scenario(req: MultiScenarioRequest) -> dict:
                 "days_used": out["day_plan"]["days_used"] if out.get("day_plan") else 0,
             }
         )
+    response.headers["Server-Timing"] = f"db;dur={db_ms:.2f}, algo;dur={total_algo_ms:.3f}"
     return {
         "batch_id": batch["batch_id"] if batch else None,
         "batch_name": batch["name"] if batch else f"Inline ({len(weights)} parcels)",

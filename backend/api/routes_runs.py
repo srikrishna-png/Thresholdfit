@@ -11,7 +11,8 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 from pymongo.errors import PyMongoError
 
-from backend.db.connection import get_db
+from backend.db import memory_store
+from backend.db.connection import try_get_db
 from backend.db.repositories import delete_run, get_run, get_runs_by_ids, list_runs
 
 from .schemas import CompareRunsRequest
@@ -36,26 +37,41 @@ def api_list_runs(
     algorithm: str | None = None,
     batch_id: str | None = None,
 ) -> dict:
-    try:
-        items, total = list_runs(
-            get_db(),
-            limit=limit,
-            offset=offset,
-            status=status,
-            algorithm=algorithm,
-            batch_id=batch_id,
-        )
-        return {"runs": items, "total": total, "limit": limit, "offset": offset}
-    except PyMongoError as exc:
-        raise HTTPException(status_code=503, detail=f"MongoDB unavailable: {exc}") from exc
+    db = try_get_db()
+    if db is not None:
+        try:
+            items, total = list_runs(
+                db,
+                limit=limit,
+                offset=offset,
+                status=status,
+                algorithm=algorithm,
+                batch_id=batch_id,
+            )
+            return {"runs": items, "total": total, "limit": limit, "offset": offset, "storage_mode": "mongo"}
+        except PyMongoError:
+            pass
+    items, total = memory_store.list_runs(
+        limit=limit,
+        offset=offset,
+        status=status,
+        algorithm=algorithm,
+        batch_id=batch_id,
+    )
+    return {"runs": items, "total": total, "limit": limit, "offset": offset, "storage_mode": "memory"}
 
 
 @router.post("/compare")
 def api_compare_runs(req: CompareRunsRequest) -> dict:
-    try:
-        runs = get_runs_by_ids(get_db(), req.run_ids)
-    except PyMongoError as exc:
-        raise HTTPException(status_code=503, detail=f"MongoDB unavailable: {exc}") from exc
+    db = try_get_db()
+    runs = None
+    if db is not None:
+        try:
+            runs = get_runs_by_ids(db, req.run_ids)
+        except PyMongoError:
+            runs = None
+    if runs is None:
+        runs = memory_store.get_runs_by_ids(req.run_ids)
     if len(runs) < 2:
         raise HTTPException(status_code=404, detail="Need at least 2 valid saved run_ids to compare.")
 
@@ -117,10 +133,15 @@ def api_compare_runs(req: CompareRunsRequest) -> dict:
 
 @router.get("/{run_id}")
 def api_get_run(run_id: str) -> dict:
-    try:
-        doc = get_run(get_db(), run_id)
-    except PyMongoError as exc:
-        raise HTTPException(status_code=503, detail=f"MongoDB unavailable: {exc}") from exc
+    db = try_get_db()
+    doc = None
+    if db is not None:
+        try:
+            doc = get_run(db, run_id)
+        except PyMongoError:
+            doc = None
+    if doc is None:
+        doc = memory_store.get_run(run_id)
     if doc is None:
         raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found.")
     return doc
@@ -128,10 +149,15 @@ def api_get_run(run_id: str) -> dict:
 
 @router.get("/{run_id}/export")
 def api_export_run(run_id: str, format: Literal["json", "csv"] = Query(default="json")) -> Response:
-    try:
-        doc = get_run(get_db(), run_id)
-    except PyMongoError as exc:
-        raise HTTPException(status_code=503, detail=f"MongoDB unavailable: {exc}") from exc
+    db = try_get_db()
+    doc = None
+    if db is not None:
+        try:
+            doc = get_run(db, run_id)
+        except PyMongoError:
+            doc = None
+    if doc is None:
+        doc = memory_store.get_run(run_id)
     if doc is None:
         raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found.")
 
@@ -161,10 +187,15 @@ def api_export_run(run_id: str, format: Literal["json", "csv"] = Query(default="
 
 @router.delete("/{run_id}")
 def api_delete_run(run_id: str) -> dict:
-    try:
-        deleted = delete_run(get_db(), run_id)
-    except PyMongoError as exc:
-        raise HTTPException(status_code=503, detail=f"MongoDB unavailable: {exc}") from exc
+    db = try_get_db()
+    deleted = False
+    if db is not None:
+        try:
+            deleted = delete_run(db, run_id)
+        except PyMongoError:
+            deleted = False
+    if not deleted:
+        deleted = memory_store.delete_run(run_id)
     if not deleted:
         raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found.")
     return {"deleted": True, "run_id": run_id}

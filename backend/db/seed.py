@@ -31,6 +31,19 @@ def _spec_batches() -> list[dict[str, Any]]:
             ],
         },
         {
+            "batch_id": "batch-order-trap",
+            "name": "Order Trap [20, 50, 20]",
+            "source": "seed",
+            "distribution": "manual",
+            "default_days": 2,
+            "description": "Order preservation proof: D=2 needs x*=70 ([20+50], [20]); wrongly sorting gives 50!",
+            "parcels": [
+                {"seq": 0, "parcel_id": "TRP-00001", "weight": 20, "zone": "North", "priority": "Express"},
+                {"seq": 1, "parcel_id": "TRP-00002", "weight": 50, "zone": "East", "priority": "Standard"},
+                {"seq": 2, "parcel_id": "TRP-00003", "weight": 20, "zone": "South", "priority": "Standard"},
+            ],
+        },
+        {
             "batch_id": "batch-morning-express",
             "name": "Morning Express Hub (60)",
             "source": "seed",

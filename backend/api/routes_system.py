@@ -15,7 +15,8 @@ router = APIRouter(prefix="/api", tags=["System"])
 def health() -> dict:
     db_health = check_health()
     return {
-        "status": "ok" if db_health["connected"] else "degraded",
+        "status": "ok",
+        "storage_mode": "mongo" if db_health["connected"] else "memory",
         "api": "online",
         "mongodb": db_health,
         "engines": ENGINES,

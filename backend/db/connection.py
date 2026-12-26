@@ -16,6 +16,8 @@ from .config import settings
 _lock = threading.Lock()
 _client: MongoClient | None = None
 _schema_initialized_dbs: set[str] = set()
+_offline_until: float = 0.0
+_OFFLINE_COOLDOWN_SEC = 15.0
 
 
 def get_client() -> MongoClient:
@@ -26,25 +28,41 @@ def get_client() -> MongoClient:
                 _client = MongoClient(
                     settings.mongodb_uri,
                     maxPoolSize=10,
-                    serverSelectionTimeoutMS=5000,
-                    connectTimeoutMS=5000,
+                    serverSelectionTimeoutMS=1500,
+                    connectTimeoutMS=1500,
                     socketTimeoutMS=15000,
                 )
     return _client
 
 
-def get_db(db_name: str | None = None) -> Database:
-    name = db_name or settings.mongodb_db
-    return get_client()[name]
+def try_get_db(db_name: str | None = None) -> Database | None:
+    """Fast non-blocking MongoDB accessor with 15s offline cooldown for zero-hang fallback."""
+    global _offline_until
+    if time.monotonic() < _offline_until:
+        return None
+    try:
+        client = get_client()
+        client.admin.command("ping")
+        _offline_until = 0.0
+        return client[db_name or settings.mongodb_db]
+    except PyMongoError:
+        _offline_until = time.monotonic() + _OFFLINE_COOLDOWN_SEC
+        return None
 
 
 def reset_client_for_tests() -> None:
-    global _client
+    global _client, _offline_until
     with _lock:
         if _client is not None:
             _client.close()
             _client = None
         _schema_initialized_dbs.clear()
+        _offline_until = 0.0
+
+
+def get_db(db_name: str | None = None) -> Database:
+    name = db_name or settings.mongodb_db
+    return get_client()[name]
 
 
 def _safe_host_label(uri: str) -> str:
@@ -68,11 +86,13 @@ def is_schema_ready(db_name: str) -> bool:
 
 
 def check_health(db_name: str | None = None) -> dict[str, Any]:
+    global _offline_until
     name = db_name or settings.mongodb_db
     t0 = time.perf_counter_ns()
     try:
         client = get_client()
         client.admin.command("ping")
+        _offline_until = 0.0
         ping_ms = round((time.perf_counter_ns() - t0) / 1_000_000.0, 2)
         db = client[name]
         counts = {
@@ -107,6 +127,7 @@ def check_health(db_name: str | None = None) -> dict[str, Any]:
             "error": None,
         }
     except PyMongoError as exc:
+        _offline_until = time.monotonic() + _OFFLINE_COOLDOWN_SEC
         ping_ms = round((time.perf_counter_ns() - t0) / 1_000_000.0, 2)
         return {
             "connected": False,

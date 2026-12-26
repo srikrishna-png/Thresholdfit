@@ -12,14 +12,16 @@ from pymongo.errors import PyMongoError
 
 from backend.algo.generator import generate_parcels, generate_target_percentile_dataset
 from backend.algo.manifest import detect_anomalies
+from backend.db import memory_store
 from backend.db.config import settings
-from backend.db.connection import get_db
+from backend.db.connection import try_get_db
 from backend.db.repositories import (
     create_batch_with_parcels,
     delete_batch,
     get_batch,
     get_batch_parcels_preview,
     list_batches,
+    update_batch_with_parcels,
 )
 from backend.db.seed import seed_50k_benchmark_batch, seed_demo_data
 
@@ -28,20 +30,15 @@ from .schemas import CreateBatchRequest, GenerateBatchRequest, SeedRequest
 router = APIRouter(prefix="/api/batches", tags=["Batches"])
 
 
-def _safe_db():
-    try:
-        return get_db()
-    except PyMongoError as exc:
-        raise HTTPException(status_code=503, detail=f"MongoDB unavailable: {exc}") from exc
-
-
 @router.get("")
 def api_list_batches() -> dict:
-    db = _safe_db()
-    try:
-        return {"batches": list_batches(db)}
-    except PyMongoError as exc:
-        raise HTTPException(status_code=503, detail=f"MongoDB unavailable: {exc}") from exc
+    db = try_get_db()
+    if db is not None:
+        try:
+            return {"batches": list_batches(db), "storage_mode": "mongo"}
+        except PyMongoError:
+            pass
+    return {"batches": memory_store.list_batches(), "storage_mode": "memory"}
 
 
 @router.post("")
@@ -57,20 +54,74 @@ def api_create_batch(req: CreateBatchRequest) -> dict:
         for i, w in enumerate(req.weights)
     ]
     anomalies = detect_anomalies(parcels)
-    db = _safe_db()
-    try:
-        batch = create_batch_with_parcels(
-            db,
+    db = try_get_db()
+    if db is not None:
+        try:
+            batch = create_batch_with_parcels(
+                db,
+                name=req.name.strip(),
+                parcels=parcels,
+                source="manual",
+                distribution=req.distribution,
+                default_days=req.default_days,
+                description=req.description,
+            )
+            return {"batch": batch, "anomalies": anomalies, "storage_mode": "mongo"}
+        except PyMongoError:
+            pass
+    batch = memory_store.create_batch_with_parcels(
+        name=req.name.strip(),
+        parcels=parcels,
+        source="manual",
+        distribution=req.distribution,
+        default_days=req.default_days,
+        description=req.description,
+    )
+    return {"batch": batch, "anomalies": anomalies, "storage_mode": "memory"}
+
+
+@router.put("/{batch_id}")
+def api_update_batch(batch_id: str, req: CreateBatchRequest) -> dict:
+    if len(req.weights) > settings.max_live_batch_size:
+        raise HTTPException(status_code=413, detail=f"Batch exceeds max live size ({settings.max_live_batch_size:,}).")
+    for idx, w in enumerate(req.weights):
+        if w < 0:
+            raise HTTPException(status_code=400, detail=f"Negative weight {w} at index {idx}.")
+    parcels = [
+        {"seq": i, "parcel_id": f"PRC-{i + 1:05d}", "weight": int(w), "zone": "General", "priority": "Standard"}
+        for i, w in enumerate(req.weights)
+    ]
+    anomalies = detect_anomalies(parcels)
+    db = try_get_db()
+    updated = None
+    mode = "memory"
+    if db is not None:
+        try:
+            updated = update_batch_with_parcels(
+                db,
+                batch_id,
+                name=req.name.strip(),
+                parcels=parcels,
+                default_days=req.default_days,
+                description=req.description,
+                distribution=req.distribution,
+            )
+            mode = "mongo"
+        except PyMongoError:
+            updated = None
+    if updated is None:
+        updated = memory_store.update_batch_with_parcels(
+            batch_id,
             name=req.name.strip(),
             parcels=parcels,
-            source="manual",
-            distribution=req.distribution,
             default_days=req.default_days,
             description=req.description,
+            distribution=req.distribution,
         )
-    except PyMongoError as exc:
-        raise HTTPException(status_code=503, detail=f"MongoDB error: {exc}") from exc
-    return {"batch": batch, "anomalies": anomalies}
+        mode = "memory"
+    if updated is None:
+        raise HTTPException(status_code=404, detail=f"Batch '{batch_id}' not found.")
+    return {"batch": updated, "anomalies": anomalies, "storage_mode": mode}
 
 
 @router.post("/upload")
@@ -160,20 +211,30 @@ async def api_upload_batch(
         )
 
     batch_name = (name or file.filename or "Uploaded Manifest").strip()
-    db = _safe_db()
-    try:
-        batch = create_batch_with_parcels(
-            db,
-            name=batch_name,
-            parcels=parsed,
-            source="csv_upload" if filename.endswith(".csv") else "json_upload",
-            distribution="uploaded",
-            default_days=default_days,
-            description=f"Uploaded from {file.filename} ({len(parsed):,} parcels).",
-        )
-    except PyMongoError as exc:
-        raise HTTPException(status_code=503, detail=f"MongoDB error: {exc}") from exc
-    return {"batch": batch, "anomalies": anomalies, "preview": parsed[:50]}
+    db = try_get_db()
+    if db is not None:
+        try:
+            batch = create_batch_with_parcels(
+                db,
+                name=batch_name,
+                parcels=parsed,
+                source="csv_upload" if filename.endswith(".csv") else "json_upload",
+                distribution="uploaded",
+                default_days=default_days,
+                description=f"Uploaded from {file.filename} ({len(parsed):,} parcels).",
+            )
+            return {"batch": batch, "anomalies": anomalies, "preview": parsed[:50], "storage_mode": "mongo"}
+        except PyMongoError:
+            pass
+    batch = memory_store.create_batch_with_parcels(
+        name=batch_name,
+        parcels=parsed,
+        source="csv_upload" if filename.endswith(".csv") else "json_upload",
+        distribution="uploaded",
+        default_days=default_days,
+        description=f"Uploaded from {file.filename} ({len(parsed):,} parcels).",
+    )
+    return {"batch": batch, "anomalies": anomalies, "preview": parsed[:50], "storage_mode": "memory"}
 
 
 @router.post("/generate")
@@ -226,11 +287,25 @@ def api_generate_batch(req: GenerateBatchRequest) -> dict:
 
     anomalies = detect_anomalies(parcels)
     saved_batch = None
+    mode = "memory"
     if req.save:
-        db = _safe_db()
-        try:
-            saved_batch = create_batch_with_parcels(
-                db,
+        db = try_get_db()
+        if db is not None:
+            try:
+                saved_batch = create_batch_with_parcels(
+                    db,
+                    name=batch_name,
+                    parcels=parcels,
+                    source="generator",
+                    distribution=req.distribution,
+                    default_days=default_days,
+                    description=f"Generated seed={req.seed}, {req.distribution}, {len(parcels):,} parcels.",
+                )
+                mode = "mongo"
+            except PyMongoError:
+                saved_batch = None
+        if saved_batch is None:
+            saved_batch = memory_store.create_batch_with_parcels(
                 name=batch_name,
                 parcels=parcels,
                 source="generator",
@@ -238,27 +313,29 @@ def api_generate_batch(req: GenerateBatchRequest) -> dict:
                 default_days=default_days,
                 description=f"Generated seed={req.seed}, {req.distribution}, {len(parcels):,} parcels.",
             )
-        except PyMongoError as exc:
-            raise HTTPException(status_code=503, detail=f"MongoDB error: {exc}") from exc
 
     return {
         "batch": saved_batch,
         "anomalies": anomalies,
         "preview": parcels[:50],
         "target_info": meta_extra or None,
+        "storage_mode": mode,
     }
 
 
 @router.post("/seed")
 def api_seed_batches(req: SeedRequest | None = None) -> dict:
-    db = _safe_db()
-    try:
-        summary = seed_demo_data(db, seed_initial_runs=True)
-        if req and req.include_50k_pct is not None:
-            summary["benchmark_50k"] = seed_50k_benchmark_batch(db, pct=req.include_50k_pct)
-        return summary
-    except PyMongoError as exc:
-        raise HTTPException(status_code=503, detail=f"MongoDB error: {exc}") from exc
+    db = try_get_db()
+    if db is not None:
+        try:
+            summary = seed_demo_data(db, seed_initial_runs=True)
+            if req and req.include_50k_pct is not None:
+                summary["benchmark_50k"] = seed_50k_benchmark_batch(db, pct=req.include_50k_pct)
+            summary["storage_mode"] = "mongo"
+            return summary
+        except PyMongoError:
+            pass
+    return memory_store.ensure_seeded()
 
 
 @router.get("/{batch_id}")
@@ -267,42 +344,56 @@ def api_get_batch(
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=500),
 ) -> dict:
-    db = _safe_db()
-    try:
-        batch = get_batch(db, batch_id)
-        if batch is None:
-            raise HTTPException(status_code=404, detail=f"Batch '{batch_id}' not found.")
-        preview = get_batch_parcels_preview(db, batch_id, offset=offset, limit=limit)
-    except PyMongoError as exc:
-        raise HTTPException(status_code=503, detail=f"MongoDB error: {exc}") from exc
-    return {"batch": batch, "parcels": preview, "offset": offset, "limit": limit}
+    db = try_get_db()
+    if db is not None:
+        try:
+            batch = get_batch(db, batch_id)
+            if batch is not None:
+                preview = get_batch_parcels_preview(db, batch_id, offset=offset, limit=limit)
+                return {"batch": batch, "parcels": preview, "offset": offset, "limit": limit, "storage_mode": "mongo"}
+        except PyMongoError:
+            pass
+    batch = memory_store.get_batch(batch_id)
+    if batch is None:
+        raise HTTPException(status_code=404, detail=f"Batch '{batch_id}' not found.")
+    preview = memory_store.get_batch_parcels_preview(batch_id, offset=offset, limit=limit)
+    return {"batch": batch, "parcels": preview, "offset": offset, "limit": limit, "storage_mode": "memory"}
 
 
 @router.get("/{batch_id}/anomalies")
 def api_batch_anomalies(batch_id: str) -> dict:
-    db = _safe_db()
-    try:
-        batch = get_batch(db, batch_id)
-        if batch is None:
-            raise HTTPException(status_code=404, detail=f"Batch '{batch_id}' not found.")
-        sample = list(
-            db["parcels"]
-            .find({"batch_id": batch_id}, {"_id": 0, "seq": 1, "parcel_id": 1, "weight": 1})
-            .sort("seq", 1)
-            .limit(50_000)
-        )
-    except PyMongoError as exc:
-        raise HTTPException(status_code=503, detail=f"MongoDB error: {exc}") from exc
+    db = try_get_db()
+    if db is not None:
+        try:
+            batch = get_batch(db, batch_id)
+            if batch is not None:
+                sample = list(
+                    db["parcels"]
+                    .find({"batch_id": batch_id}, {"_id": 0, "seq": 1, "parcel_id": 1, "weight": 1})
+                    .sort("seq", 1)
+                    .limit(50_000)
+                )
+                return {"batch_id": batch_id, "anomalies": detect_anomalies(sample)}
+        except PyMongoError:
+            pass
+    batch = memory_store.get_batch(batch_id)
+    if batch is None:
+        raise HTTPException(status_code=404, detail=f"Batch '{batch_id}' not found.")
+    sample = memory_store.get_batch_parcels_preview(batch_id, offset=0, limit=500)
     return {"batch_id": batch_id, "anomalies": detect_anomalies(sample)}
 
 
 @router.delete("/{batch_id}")
 def api_delete_batch(batch_id: str) -> dict:
-    db = _safe_db()
-    try:
-        deleted = delete_batch(db, batch_id)
-    except PyMongoError as exc:
-        raise HTTPException(status_code=503, detail=f"MongoDB error: {exc}") from exc
+    db = try_get_db()
+    deleted = False
+    if db is not None:
+        try:
+            deleted = delete_batch(db, batch_id)
+        except PyMongoError:
+            deleted = False
+    if not deleted:
+        deleted = memory_store.delete_batch(batch_id)
     if not deleted:
         raise HTTPException(status_code=404, detail=f"Batch '{batch_id}' not found.")
     return {"deleted": True, "batch_id": batch_id}
